@@ -1,0 +1,9 @@
+# The following example shows how to define custom task placement plan for
+# source(1) -> mapper (2) -> sink (1) with parallelism 1, 2, and 1
+# Each line indicate the placement for a task:
+# [operator id]: [worker IP address]
+
+source: 127.0.0.1
+statefulMapper: 127.0.0.1
+statefulMapper: 127.0.0.1
+sink: 127.0.0.1

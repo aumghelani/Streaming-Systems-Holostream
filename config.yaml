@@ -1,0 +1,119 @@
+
+###############################################################################
+#                                 Basic Config                                #
+###############################################################################
+
+# Coordinator control plane address (for Worker to register)
+CoordinatorAddr: localhost:8888
+
+# Coordinator API address (for client to operate on job)
+CoordinatorAPIAddr: localhost:9999
+
+# Coordinator metric collector address (for worker to report metrics)
+CoordinatorMetricCollectorAddr: localhost:8887
+
+# Data plane listening port of worker: will be overriden by each worker
+DataPlanePort: 8900
+
+# State comm service listening port of worker: will be overriden by each worker
+StateCommPort: 8901
+
+# Buffer size: # of batch slots in input/output buffer
+BufferSize: 20
+
+# Lock-free buffer sleep interval: waiting time when ring buffer detects buffer
+# full/empty
+BufferSleepInterval: 1ms
+
+# Batch size: # of max bytes a batch can hold (after serialization)
+BatchSize: 32768
+
+# For pre-allocated batch in batch pool, default initial # of allocated record
+# slots
+PreAllocatedBatchInitCapacity: 2000
+
+# Enable pending batch timeout flush
+EnablePendingBatchTimeout: true
+
+# Collector pending batch timeout flush interval
+# This is only used when EnablePendingBatchTimeout is true
+PendingBatchTimeoutInterval: 200ms
+
+# Task placement policy: "random", "custom"
+TaskPlacementPolicy: "random"
+
+# [custom task placement] path to custom task placement file
+CustomTaskPlacementFile: "./scripts/taskPlacement/customPlacement.txt"
+
+###############################################################################
+#                           State Service Config                              #
+###############################################################################
+
+# Type of state backend ("memory", "pebble", "tikv")
+# If "pebble" is used, the default data path is data/pebble
+StateBackendType: pebble
+
+# If "pebble" is used - config if to disable Write-Ahead Logging (WAL). WAL is
+# a mechanism to ensure durability and crash recovery by recording writes to a
+# log before applying them to the database
+PebbleDisableWAL: true
+
+# If "pebble" is used - config MemTableSize in bytes (64MB)
+PebbleMemTableSize: 67108864
+
+# If "pebble" is used - config if to immediately flush disk on each write op
+PebbleSyncOnWrite: false
+
+# If "tikv" is used - config DB address
+TiKVAddr: 192.168.1.101:2379
+
+# [State Comm Service] State migration gRPC message chunk size (1MB)
+# State is truncated into chunks of this size for migration
+StateMigrationChunkSize: 1048576
+
+###############################################################################
+#                         Configs for key partitioning                        #
+###############################################################################
+
+# Number of buckets - fixed key space partitioning
+NumBuckets: 4096
+
+# Type of the hash function. Now only support "murmurhash"
+HashFuncType: murmurhash
+
+# Hash function seed for key routing
+KeyHashSeed: 1234
+
+# Partitioning policy: "consistent-hashing", "uniform"
+PartitionPolicy: consistent-hashing
+
+# [consistent hashing policy] Number of tokens (hash functions) for each worker
+HashPartitionNumTokens: 5
+
+# [consistent hashing policy] List of hash function seeds for tokens. The length of
+# the list should be equal to HashPartitionNumTokens
+HashPartitionSeeds: [1, 2, 3, 4, 5]
+
+###############################################################################
+#                           Metrics related config                            #
+###############################################################################
+
+# Metrics collector interval to report task metrics
+MetricsInterval: 5s
+
+###############################################################################
+#                        Configs for reconfiguration                          #
+###############################################################################
+
+# Protocol used during reconfiguration: "stop-and-restart"
+ReconfigProtocol: stop-and-restart
+
+###############################################################################
+#                                  DEBUG Flag                                 #
+###############################################################################
+
+# Debug mode: print general debug messages
+DebugMode: false
+
+# Print out watermark related debug messages
+WatermarkDebug: false

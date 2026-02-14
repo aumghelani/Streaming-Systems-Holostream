@@ -1,0 +1,450 @@
+package dataflow
+
+import (
+	"log"
+	"net"
+	"strconv"
+	"time"
+
+	"github.com/CS-551/HoloStream/api/collector"
+	"github.com/CS-551/HoloStream/internal/buffer"
+	pb "github.com/CS-551/HoloStream/internal/grpc"
+	"github.com/CS-551/HoloStream/internal/supplier"
+	"github.com/CS-551/HoloStream/internal/utils"
+	"github.com/CS-551/HoloStream/metric"
+)
+
+type Operator interface {
+
+	/**************************************************************************
+					Methods to be implemented by all Operators
+	**************************************************************************/
+
+	// Initialize the operator after receiving the task placement request.
+	Setup(*utils.OperatorSetupParas)
+
+	/**************************************************************************
+					Methods to be implemented by Source Operators
+	**************************************************************************/
+
+	// Run source operator. Non-source operators don't need to implement this.
+	RunSource()
+
+	/**************************************************************************
+				Methods to be implemented by Non-source Operators
+	**************************************************************************/
+
+	// Process a batch of records from upstream. Source operators don't need to
+	// implement this.
+	//
+	// Parameters:
+	//  1. A batch of records
+	//  2. Name of the SubSupplier (upstream operator) that this batch is from
+	ProcessBatch(buffer.WorkUnit, string)
+
+	/**************************************************************************
+						Exposed APIs for all Operators
+	**************************************************************************/
+
+	// Get operator ID - unique identifier of the operator
+	GetId() uint16
+
+	// Set operator ID
+	SetId(uint16)
+
+	// Get operator name - unique for all operators
+	GetName() string
+
+	// Check if this is the source operator
+	IsSource() bool
+
+	// Check if this is the sink operator
+	IsSink() bool
+
+	// Check if the operator is stateful
+	IsStatefulOperator() bool
+
+	// Init a new Upstream structure when a new connection is received
+	InitNewUpstream(net.Conn)
+
+	// Get next WorkUnit from upstream - only apply for non-source operators
+	// Returns a WorkUnit and the SubSupplier name (upstream operator name)
+	GetWorkUnit() (buffer.WorkUnit, string)
+
+	// Get the parallelism of the operator
+	GetParallelism() int
+
+	// Pause the processing of the task (pause Collector emit())
+	Pause()
+
+	// Resume the processing of the task (resume Collector emit())
+	Resume()
+
+	// Set the output stream of the upstream operator to be a keyed stream. Note
+	// that we set keyby collector of the upstream operator through method of
+	// downstream stateful operator. Input parameter is the upstream operator(s)
+	// whose collector will be set to keyby collector.
+	SetKeyedOutputStreamForUpstream(upstreams []Operator)
+
+	// Reset the collector of the operator. This is used to reset KeyByCollector
+	// for keyed stream
+	SetCollector(collector.Collector)
+
+	// Get the current collector of the operator. This is used to reset
+	// KeyByCollector
+	// for keyed stream
+	GetCollector() collector.Collector
+
+	// Add a SubSupplier to the Supplier. This is called at JobGraph
+	// construction time when the operator is created.
+	AddSubSupplier(supplier.SubSupplier)
+
+	// Construct a SubSupplier for the downstream operator. The upstream
+	// operator calls this method.
+	AddSubSupplierToDownstream(Operator)
+
+	// Update downstream routing
+	UpdateDownstreamRouting(
+		[]*pb.DownstreamInfo,
+		[]*pb.DownstreamInfo,
+		*pb.SerializedKeyLookupTable,
+	)
+
+	// Terminate the task
+	Terminate()
+
+	// Process progressed watermark
+	ProcessProgressedWatermark(*buffer.Watermark)
+
+	// Broadcast watermark to downstreams
+	BroadcastWatermark(*buffer.Watermark)
+
+	// Get the task watermark - this is an API for testing
+	GetTaskWatermarkForTesting() *buffer.Watermark
+
+	// Update the input-related metrics in MetricCollector
+	UpdateInputMetrics(buffer.WorkUnit)
+
+	// Update the processing latency in MetricCollector
+	UpdateProcessingLatency()
+
+	// [Stop-and-restart] Fetch local in-memory task metadata for affected
+	// key space (buckets)
+	FetchMetadataForMigration(map[uint64]struct{}) []byte
+
+	// [Stop-and-restart] Insert the fetched in-memory task metadata to local
+	// task metadata structure
+	InsertMigratedMetadata([]byte)
+}
+
+// Base struct for all operators
+type OperatorBase struct {
+	// Operator name and id
+	Name string
+	Id   uint16
+
+	// Parallelism
+	Parallelism int
+
+	// Collector - downstream
+	Collector collector.Collector
+
+	// Supplier - upstream
+	Supplier supplier.Supplier
+
+	// Is the operator stateful
+	IsStateful bool
+
+	// Metric collector
+	MetricCollector *metric.MetricCollector
+}
+
+func NewOperatorBase(operatorName string) *OperatorBase {
+	return &OperatorBase{
+		Name:       operatorName,
+		IsStateful: false,
+		// Default parallelism is 1
+		Parallelism: 1,
+	}
+}
+
+/******************************************************************************
+ 					Base implementation of interface methods
+******************************************************************************/
+
+func (op *OperatorBase) GetId() uint16 {
+	return op.Id
+}
+
+func (op *OperatorBase) SetId(id uint16) {
+	op.Id = id
+}
+
+func (op *OperatorBase) GetName() string {
+	return op.Name
+}
+
+func (op *OperatorBase) IsSource() bool {
+	return op.Supplier == nil
+}
+
+func (op *OperatorBase) IsSink() bool {
+	return op.Collector == nil
+}
+
+func (op *OperatorBase) IsStatefulOperator() bool {
+	return op.IsStateful
+}
+
+func (op *OperatorBase) InitNewUpstream(connection net.Conn) {
+	op.Supplier.InitNewUpstream(connection)
+}
+
+func (op *OperatorBase) GetWorkUnit() (buffer.WorkUnit, string) {
+	return op.Supplier.GetWorkUnit()
+}
+
+func (op *OperatorBase) GetParallelism() int {
+	return op.Parallelism
+}
+
+func (op *OperatorBase) Pause() {
+	op.Collector.PauseEmit()
+}
+
+func (op *OperatorBase) Resume() {
+	op.Collector.ResumeEmit()
+}
+
+// This is a dummy implementation to be override by actual non-source operators
+func (op *OperatorBase) ProcessBatch(
+	workUnit buffer.WorkUnit,
+	subSupplierName string,
+) {
+	log.Fatalln("No implementation for ProcessRecord()")
+}
+
+// This is a dummy implementation to be override by source operator
+func (op *OperatorBase) RunSource() {
+	log.Fatalln("No implementation for RunSource()")
+}
+
+// This is a dummy implementation to be override by stateful operators
+func (op *OperatorBase) SetKeyedOutputStreamForUpstream(upstreams []Operator) {
+	log.Fatalln(
+		"SetKeyedOutputStreamForUpstream() not implemented for stateless operator",
+	)
+}
+
+func (op *OperatorBase) SetCollector(collector collector.Collector) {
+	op.Collector = collector
+}
+
+func (op *OperatorBase) GetCollector() collector.Collector {
+	return op.Collector
+}
+
+func (op *OperatorBase) AddSubSupplier(subSupplier supplier.SubSupplier) {
+
+	if op.IsSource() {
+		log.Fatalln("Source operator cannot add SubSupplier")
+	}
+	op.Supplier.AddSubSupplier(subSupplier)
+}
+
+func (op *OperatorBase) AddSubSupplierToDownstream(downstream Operator) {
+
+	if op.IsSink() {
+		log.Fatalln("Sink operator cannot construct SubSupplier to downstream")
+	}
+
+	downstream.AddSubSupplier(op.Collector.ConstructSubSupplier())
+}
+
+func (op *OperatorBase) UpdateDownstreamRouting(
+	downstreamsToAdd []*pb.DownstreamInfo,
+	downstreamsToRemove []*pb.DownstreamInfo,
+	newDownstreamKR *pb.SerializedKeyLookupTable,
+) {
+
+	if op.IsSink() {
+		log.Fatalln("Sink cannot UpdateDownstreamRouting()")
+	}
+
+	op.Collector.UpdateRouting(
+		downstreamsToAdd,
+		downstreamsToRemove,
+		newDownstreamKR,
+	)
+}
+
+func (op *OperatorBase) Terminate() {
+
+	// Cannot kill a source task
+	if op.IsSource() {
+		log.Fatalln("Source task cannot be terminated")
+	}
+
+	// All upstream connections must have been drained clearly. Notify Supplier
+	// to expect close of all upstream connections
+	op.Supplier.NotifyShuttingDown()
+
+	// Flush the output buffer and terminate downstream connections
+	op.Collector.Terminate()
+
+	// Gracefully shutdown the metric collector to stop reporting metrics
+	// This is a non-blocking call that terminates metric reporting in the
+	// background - need to wait if we will exit the process
+	op.MetricCollector.Terminate()
+
+	// TODO: gracefully shutdown other structures and resources as needed
+}
+
+// Task Watermark has progressed - trigger any time-related processing
+// This is the default implementation for all operators. It can be overriden by
+// operators that have specific time-related processing.
+func (op *OperatorBase) ProcessProgressedWatermark(wm *buffer.Watermark) {
+
+	// This is the default implementation. Do nothing
+}
+
+// Broadcast the progressed watermark to downstreams
+func (op *OperatorBase) BroadcastWatermark(wm *buffer.Watermark) {
+
+	if !op.IsSink() {
+		op.Collector.BroadcastWatermark(wm, true)
+	}
+}
+
+// Get the task watermark - this is an API for testing
+func (op *OperatorBase) GetTaskWatermarkForTesting() *buffer.Watermark {
+
+	if op.IsSource() {
+		log.Fatalln("Source operator has no TaskWatermark")
+	}
+
+	return op.Supplier.GetTaskWatermark()
+}
+
+// Record the input metrics for the operator
+func (operator *OperatorBase) UpdateInputMetrics(workUnit buffer.WorkUnit) {
+
+	currTime := time.Now()
+
+	// Record the time when the batch is pulled from the input buffer for
+	// processing
+	operator.MetricCollector.UpdateBatchPullTime(currTime)
+
+	// Record the time spent in the input buffer
+	operator.MetricCollector.UpdateInputBufferQueueTime(workUnit)
+
+	// Record the input rate for the operator
+	operator.MetricCollector.UpdateInputRate(workUnit)
+}
+
+// Record the processing latency for the operator
+func (operator *OperatorBase) UpdateProcessingLatency() {
+
+	// Record the time between two consecutive batch pulls
+	operator.MetricCollector.UpdateProcessingLatency()
+}
+
+// Fetch local in-memory task metadata for affected key space (buckets)
+func (operator *OperatorBase) FetchMetadataForMigration(
+	affectedBuckets map[uint64]struct{},
+) []byte {
+	log.Fatalln("FetchMetadataForMigration() not implemented")
+	return nil
+}
+
+// Insert the fetched in-memory task metadata to local task metadata structure
+func (operator *OperatorBase) InsertMigratedMetadata([]byte) {
+	log.Fatalln("InsertMigratedMetadata() not implemented")
+}
+
+// Extract records that need immediate forwarding without local processing
+// The default implementation is only invoked by stateless operators. Stateful
+// operators override this method for fast forwarding
+func (op *OperatorBase) FastForward(
+	workUnit buffer.WorkUnit,
+	subSupplierName string,
+) (buffer.WorkUnit, bool) {
+
+	log.Fatalln("FastForward() not supported for stateless operators")
+	return workUnit, false
+}
+
+// This is the default implementation for stateless operators - broadcast
+// watermark to peers not supported.
+func (op *OperatorBase) BroadcastWatermarkToPeers(wm *buffer.Watermark) {
+	log.Fatalln(
+		"BroadcastWatermarkToPeers() not supported for stateless operators",
+	)
+}
+
+// This default implementation for stateless operators - not supported. Stateful
+// operators override this method.
+func (op *OperatorBase) NotifyReconfigStart() {
+	log.Fatalln("NotifyReconfigStart() not supported for stateless operators")
+}
+
+// This default implementation for stateless operators - not supported. Stateful
+// operators override this method.
+func (op *OperatorBase) WaitReconfigStart() {
+	log.Fatalln("WaitReconfigStart() not supported for stateless operators")
+}
+
+// This default implementation for stateless operators - not supported. Stateful
+// operators override this method.
+func (op *OperatorBase) ExitTransitionPhase() {
+	log.Fatalln("ExitTransitionPhase() not supported for stateless operators")
+}
+
+// This is the default Setup() method for all operators - invoked after task
+// assignment request during runtime. Common setup steps should be included
+// here. It can be overriden by outer operators if they have operator-specific
+// setup steps. In that case, this Setup() method should be called within the
+// outer override method.
+// Possible hiarachy:
+// CustomOperator.Setup()->OperatorBase.Setup()
+// CustomOperator.Setup()->StatefulOperatorBase.Setup()->OperatorBase.Setup()
+func (op *OperatorBase) Setup(para *utils.OperatorSetupParas) {
+
+	// Init the metric collector for the operator
+	op.MetricCollector = metric.NewMetricCollector(
+		para.Config.MetricsInterval,
+		para.Config.CoordinatorMetricCollectorAddr,
+		op.IsSource(),
+		op.IsSink(),
+		op.GetName()+":"+strconv.Itoa(int(para.WorkerID)),
+	)
+
+	// Store a pointer to MetricCollector in setup parameters - needed by
+	// Collector Setup()
+	para.MetricCollector = op.MetricCollector
+
+	// Setup the Supplier - upstream structures
+	if op.Supplier != nil {
+		op.Supplier.Setup(para)
+	}
+
+	// Setup the Collector - downstream structures
+	if op.Collector != nil {
+		op.Collector.Setup(para)
+	}
+
+	// Start metrics collector routine
+	go op.MetricCollector.Run()
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// 				    		Util functions/structs							 //
+///////////////////////////////////////////////////////////////////////////////
+
+func (op *OperatorBase) SetParallelism(para int) {
+	op.Parallelism = para
+}
+
+func (op *OperatorBase) SetStatefulOperator() {
+	op.IsStateful = true
+}
