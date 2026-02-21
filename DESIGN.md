@@ -8,12 +8,36 @@ Audrey Ballarin · Sanyam Sunil Jain · Akash Sivanandan · Brian Choi · Aum Gh
 ## Problem Statement
 
 <!-- What is the problem? Why does it matter? Who benefits when it's solved? -->
+The current Holostream cache management approach is not as efficient as it could be. For each input batch, the state is fetched from the state backend, put in the cache, worked on and updated, and then the cached state is flushed back to the state backend.
 
+We want to try better cache management strategies mainly focused on increasing throughput and decreasing latency. For this we will try the two techniques:
+1. operator-controlled cache-disabling
+2. Cross batch pre-fetching
 
 ## Proposed Solution
 
 <!-- What is the approach? What specific tools/languages/frameworks will you use and why? -->
+### Cache disabling
 
+The operator will decide when it is better to bypass the caching layer and directly fetch and send to the state backend. It will do this only when we are dealing with certain "cold keys".
+
+"Cold keys" would be those keys that are rare, and not seen as frequently. For these keys, it does not make sense to be storing the state for this in cache. So, it will be only for these keys that we will skip the caching layer and directly go to the state backend.
+
+These cold keys will be stored in a data structure and updated with each new batch. Cold keys would generally be:
+- least often used key
+- or the least recently used keys
+
+The optimal size of this datastrecture will need to be emperically tested.
+
+### Cross batch pre-fetching
+
+While an operator is processing an input batch N, it will be beneficial to pre-fetch the state for batch N+1 in the background, so that when processing for N finishes, the state for N+1 is ready.
+
+To achieve this it will be beneficial for the operator to already have required keys from batch N+1 when it has received N. This can be made sure by the upstream operator. 
+
+The upstream operator will hold for two batches `N` and `N+1`. While it is processing `N`, it will calculate the deduplicated keys for `N+1` and asynchronously send it downstream. The downstream operator will store this key work unit in a map (maps the received batch `N` to the keys for the next batch `N+1`). So, when the downstream operator receives batch `N`, it knows the keys to fetch the state for, for batch `N+1` in the background.
+
+The actual difference in latency for this will need to be experimentally studied
 
 ## Expectations
 
@@ -30,9 +54,11 @@ Audrey Ballarin · Sanyam Sunil Jain · Akash Sivanandan · Brian Choi · Aum Gh
 
 <!-- What are the intermediate milestones and how will you know they're complete?
      What does project success look like? -->
+Success indicator will be better throughput (events processed per minute) and latency (time spend per event/batch). For now, the memory requirement will not be something we will specifically be looking to improve, but we will study the impact of it.
 
 
 ## Task Assignment
 
 <!-- How are tasks broken down and assigned? What can be done in parallel?
      What are each member's strengths and how do you complement each other? -->
+To be decided
