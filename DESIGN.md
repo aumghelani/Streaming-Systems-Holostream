@@ -12,7 +12,7 @@ The current Holostream cache management approach is not as efficient as it could
 
 While this batch caching reduces backend I/O compared to per-record access by loading state into an in-memory map and minimizing potentially expensive reads and writes to PebbleDB, this caching behavior may not be as beneficial in certain workloads. 
 
-In particular, for append-only workloads, existing state is fetched from PebbleDB and loaded into cache at the start of every batch despite the operator never reading it during processing. For workloads where the same keys are needed across multiple batches, the cache is flushed after every batch regardless, forcing a redundant fetch of the same state at the start of the next batch. 
+In particular, for append-only workloads, existing state is fetched from Pebble and loaded into cache at the start of every batch despite the operator never reading it during processing. For workloads where the same keys are needed across multiple batches, the cache is flushed after every batch regardless, forcing a redundant fetch of the same state at the start of the next batch. 
 
 We want to try better cache management strategies mainly focused on increasing throughput and decreasing latency. For this we will try the two techniques:
 1. operator-controlled cache-disabling
