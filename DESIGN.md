@@ -51,6 +51,19 @@ For cross-batch prefetching, we expect that the state access latency will decrea
 <!-- What measurements/experiments will you run? What datasets/workloads?
      Where will you deploy? How will results confirm or deny your hypotheses? -->
 
+We will start with a basic improvement over the existing Holostream cache management and work our way towards more complex policies and and our posposed solutions by the end.
+
+### Implementation until midterm
+
+We will first modify Holostream to support cache disabling as a static, user-defined flag before the stream system starts. We will use the Holostream MetricCollector for measuring the difference in performance between caching and fetching from the state backend directly. 
+
+If it is done early and with ease, we will also try implementing basic cache policy. The cache will not be flushed back to the state backend for the next input batch. Instead, we will keep the cache between input batches, and flush only those states based on a simple policy like Least recently used or flushing a random set of states. The performance of each policy will be measured with Metrics Collector.
+
+### After midterm
+
+We will begin implementation of the proposed ideas for cache disabling and cross batch caching in parallel. Part of the team will try to implement the cache-disabling on a per operator basis using the concept of "cold keys". 
+
+Another team will implement the cross batch prefetching strategy.
 
 ## Success Indicators
 
@@ -63,4 +76,4 @@ Success indicator will be better throughput (events processed per minute) and la
 
 <!-- How are tasks broken down and assigned? What can be done in parallel?
      What are each member's strengths and how do you complement each other? -->
-To be decided
+Sanyam Jain: Cross batch pre-fetching and caching policies.
