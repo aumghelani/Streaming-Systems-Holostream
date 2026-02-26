@@ -12,7 +12,7 @@ The current Holostream cache management approach is not as efficient as it could
 
 While this batch caching reduces backend I/O compared to per-record access by loading state into an in-memory map and minimizing potentially expensive reads and writes to PebbleDB, this caching behavior may not be as beneficial in certain workloads. 
 
-In particular, for append-only workloads, existing state is fetched from PebbleDB and loaded into cache at the start of every batch despite the operator never reading it during processing. For workloads where the same keys are needed across multiple batches, the cache is flushed after every batch regardless, forcing a redundant fetch of the same state at the start of the next batch. 
+In particular, for append-only workloads, existing state is fetched from Pebble and loaded into cache at the start of every batch despite the operator never reading it during processing. For workloads where the same keys are needed across multiple batches, the cache is flushed after every batch regardless, forcing a redundant fetch of the same state at the start of the next batch. 
 
 We want to try better cache management strategies mainly focused on increasing throughput and decreasing latency. For this we will try the two techniques:
 1. operator-controlled cache-disabling
@@ -71,11 +71,23 @@ We will first modify Holostream to support cache disabling as a static, user-def
 
 If it is done early and with ease, we will also try implementing basic cache policy. The cache will not be flushed back to the state backend for the next input batch. Instead, we will keep the cache between input batches, and flush only those states based on a simple policy like Least recently used or flushing a random set of states. The performance of each policy will be measured with Metrics Collector.
 
+We will run the same data stream workload twice under identical conditions, once with cache disabling enabled and once with the default caching behavior, to directly compare the performance of each.
+
+The artificial stream will consist of keyed records where each record contains a key and a state value, generated at a fixed rate. We plan to vary two independent conditions, the ratio of unique keys to total records per batch and whether the workload is append-only or read-heavy. We will also vary batch size across both conditions.
+
+Improved latency and throughput under low key reuse workloads when caching is disabled would support our hypothesis that cache population incurs unnecessary overhead in these scenarios. Similarly, improved performance under append-only workloads would support our hypothesis that fetching existing state into cache is wasteful when it is never read during processing.
+
 ### After midterm
 
 We will begin implementation of the proposed ideas for cache disabling and cross batch caching in parallel. Part of the team will try to implement the cache-disabling on a per operator basis using the concept of "cold keys". 
 
 Another team will implement the cross batch prefetching strategy.
+
+For cross-batch caching, we will follow the same experimental setup as detailed previously, varying the degree of key overlap across consecutive batches and cache capacity size. 
+
+High key overlap across consecutive batches would mean the persistent cache avoids redundant state fetches from Pebble, and improved latency and throughput under these conditions would support our hypothesis.
+
+<!-- cluster? When would that be applicable?>
 
 ## Success Indicators
 
@@ -90,3 +102,4 @@ Success indicator will be better throughput (events processed per minute) and la
      What are each member's strengths and how do you complement each other? -->
 Sanyam Jain: Cross batch pre-fetching and caching policies.
 Audrey Ballarin: Cache disabling flag & MetricCollector setup
+Brian Choi: Cache bypass, Correctness unit tests.
