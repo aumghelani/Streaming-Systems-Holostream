@@ -39,6 +39,10 @@ The optimal size of this datastrecture will need to be emperically tested.
 
 ### Cross batch pre-fetching
 
+As a first incremental solution, we propose a persistent cache strategy where the cache map is no longer cleared after each batch cycle. A defined capacity is set to prevent unbounded memory growth as keys accumulate across batches. When a new batch arrives, the operator checks the cache for each required key before issuing a read to Pebble, only performing a lookup for keys not already present in the cache. Once the cache reaches its defined capacity, entries are evicted using a simple random eviction policy to make room for incoming keys.
+
+Building on this, we aim to extend the strategy with more advanced eviction and prefetching behavior.
+
 While an operator is processing an input batch N, it will be beneficial to pre-fetch the state for batch N+1 in the background, so that when processing for N finishes, the state for N+1 is ready.
 
 To achieve this it will be beneficial for the operator to already have required keys from batch N+1 when it has received N. This can be made sure by the upstream operator. 
