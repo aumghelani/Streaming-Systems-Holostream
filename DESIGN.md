@@ -42,7 +42,9 @@ The actual difference in latency for this will need to be experimentally studied
 ## Expectations
 
 <!-- What are the expected effects? What alternatives did you consider? -->
+In situations where there are many "cold keys", by disabling the cache we expect a reduction in the time that operators would have spent managing the cache, and that this would result in higher throughput measured in processed records output per second. 
 
+For cross-batch prefetching, we expect that the state access latency will decrease for batch N+1 / subsequent batches becuase when the operator is ready to move to processing batch N+1, much of the state (ie the keys that overlapped with the preceding batch) will already be available locally; there is less delay in accessing the backend. We also expect the overall end-to-end latency to decrease due to the overlap in state fetching with batch processing. 
 
 ## Experimental Plan
 
