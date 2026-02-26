@@ -12,7 +12,7 @@ The current Holostream cache management approach is not as efficient as it could
 
 While this batch caching reduces backend I/O compared to per-record access by loading state into an in-memory map and minimizing potentially expensive reads and writes to PebbleDB, this caching behavior may not be as beneficial in certain workloads. 
 
-In particular, for append-only workloads, existing state is fetched from Pebble and loaded into cache at the start of every batch despite the operator never reading it during processing. For workloads where the same keys are needed across multiple batches, the cache is flushed after every batch regardless, forcing a redundant fetch of the same state at the start of the next batch. 
+In particular, for append-only workloads, existing state is fetched from PebbleDB and loaded into cache at the start of every batch despite the operator never reading it during processing. For workloads where the same keys are needed across multiple batches, the cache is flushed after every batch regardless, forcing a redundant fetch of the same state at the start of the next batch. 
 
 We want to try better cache management strategies mainly focused on increasing throughput and decreasing latency. For this we will try the two techniques:
 1. operator-controlled cache-disabling
@@ -22,6 +22,10 @@ We want to try better cache management strategies mainly focused on increasing t
 
 <!-- What is the approach? What specific tools/languages/frameworks will you use and why? -->
 ### Cache disabling
+
+As a first incremental step, we propose to bypass the cache layer entirely, skipping key deduplication and bulk fetching. Instead, for each record, the operator fetches the state for that record's key directly from Pebble, applies the update, and writes it back before moving to the next record. 
+
+Building on this, we aim to extend cache bypassing to a per-key level through selective disabling based on key access patterns.
 
 The operator will decide when it is better to bypass the caching layer and directly fetch and send to the state backend. It will do this only when we are dealing with certain "cold keys".
 
