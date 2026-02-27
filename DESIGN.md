@@ -103,3 +103,5 @@ Success indicator will be better throughput (events processed per minute) and la
 Sanyam Jain: Cross batch pre-fetching and caching policies.
 Audrey Ballarin: Cache disabling flag & MetricCollector setup
 Brian Choi: Cache bypass, Correctness unit tests.
+Akash Sivanandan: Implentation of the stress tests and synthetic streams,
+running and visualising ablations
