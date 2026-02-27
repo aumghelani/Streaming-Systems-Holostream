@@ -100,8 +100,10 @@ Success indicator will be better throughput (events processed per minute) and la
 
 <!-- How are tasks broken down and assigned? What can be done in parallel?
      What are each member's strengths and how do you complement each other? -->
-Sanyam Jain: Cross batch pre-fetching and caching policies.
-Audrey Ballarin: Cache disabling flag & MetricCollector setup
-Brian Choi: Cache bypass, Correctness unit tests.
+Sanyam Jain: Cross batch pre-fetching and caching policies.\
+Audrey Ballarin: Cache disabling flag & MetricCollector setup\
+Brian Choi: Cache bypass, Correctness unit tests.\
 Akash Sivanandan: Implentation of the stress tests and synthetic streams,
-running and visualising ablations
+running and visualising ablations\
+Aum Ghelani: Random key eviction implementation, parallel deployment tests.
+
