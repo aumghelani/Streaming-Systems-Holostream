@@ -105,5 +105,4 @@ Audrey Ballarin: Cache disabling flag & MetricCollector setup\
 Brian Choi: Cache bypass, Correctness unit tests.\
 Akash Sivanandan: Implentation of the stress tests and synthetic streams,
 running and visualising ablations\
-Aum Ghelani: Random key eviction implementation, parallel deployment tests.
-
+Aum Ghelani: Cold key detection & Experimental workload benchmarking
