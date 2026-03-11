@@ -35,6 +35,9 @@ const (
 
 type StateClient[K comparable] struct {
 
+	// adding cache enabled/disabled flag
+	cacheEnabled bool
+
 	// Copy of current operator ID
 	operatorID uint16
 
@@ -128,6 +131,9 @@ func (sc *StateClient[K]) Setup(
 	sc.stateService = stateService
 	sc.keyHashFunc = hash.GetKeyHashFunc(config)
 	sc.numBuckets = config.NumBuckets
+
+	// initialize the cacheEnabled flag
+	sc.cacheEnabled = true
 
 	// Get codec for key
 	var key K
@@ -439,17 +445,26 @@ func (sc *StateClient[K]) FetchWindowState(
 
 	// For fetched state, reset their cache accordingly. For state that is not
 	// requested, clean up the cache for safety.
-	for stateID, stateCache := range sc.cache {
-		if values, ok := serializedValues[stateID]; ok {
-			stateCache.SetWindowStateCache(
-				sc.dedupedKeys,
-				sc.dedupedWindowStartTimes,
-				values,
-			)
-		} else {
-			stateCache.CleanUp()
-		}
+
+	// team 5 modification: move SetWindowStateCache operation to to case where cacheEnabled, else 
+	if sc.cacheEnabled {
+		for stateID, stateCache := range sc.cache {
+			if values, ok := serializedValues[stateID]; ok {
+				stateCache.SetWindowStateCache(
+					sc.dedupedKeys,
+					sc.dedupedWindowStartTimes,
+					values,
+				)
+			} else {
+				stateCache.CleanUp()
+			}
+		}	
+	} else {	// if cache is disabled (!cacheEnabled)
+
 	}
+
+
+	
 
 	// Return the number of fetched keys (counting same user key with multiple
 	// states multiple times, also include multiple windows per key)
