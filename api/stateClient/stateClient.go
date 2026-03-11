@@ -34,7 +34,6 @@ const (
 )
 
 type StateClient[K comparable] struct {
-
 	// adding cache enabled/disabled flag
 	cacheEnabled bool
 
@@ -102,7 +101,6 @@ func NewStateClient[K comparable](
 func RegisterState[T stateType.StateType, K comparable](
 	sc *StateClient[K],
 ) uint16 {
-
 	curStateID := sc.curStateIdCounter
 	sc.curStateIdCounter++
 
@@ -161,6 +159,39 @@ func (sc *StateClient[K]) Setup(
 	}
 }
 
+func (sc *StateClient[K]) CacheEnabled() bool {
+	return sc.cacheEnabled
+}
+
+func (sc *StateClient[K]) Serialize(keys []K, stateIDs []uint16) {
+	if sc.stateClientType == WindowStateClient {
+		log.Fatalln("For window state client, use FetchWindowState()")
+	}
+	if len(keys) == 0 {
+		log.Fatalf("Empty keys to fetch")
+	}
+
+	// Allocate space for serialized keys
+	sc.serializedKeys = make(map[uint16][][]byte)
+	for _, stateID := range stateIDs {
+		sc.serializedKeys[stateID] = make([][]byte, 0, len(keys))
+	}
+
+	// Serialize keys
+	sc.bucketIDs = make([]int64, len(keys))
+	for i, key := range keys {
+		stateID := stateIDs[0]
+		serializedKey, bucketId := sc.encodeSimpleKey(key, stateID)
+		sc.bucketIDs[i] = bucketId
+		sc.serializedKeys[stateID] = append(
+			sc.serializedKeys[stateID],
+			serializedKey,
+		)
+
+		sc.serializeMultiStateKeys(serializedKey, stateIDs[1:])
+	}
+}
+
 /******************************************************************************
 						StateClient APIs for Simple State
 ******************************************************************************/
@@ -174,7 +205,6 @@ func (sc *StateClient[K]) Setup(
 // counted multiple times. If key not found in state service, it is counted as
 // fetched as well since it is set to empty state in cache.
 func (sc *StateClient[K]) FetchSimpleState(keys []K, stateIDs []uint16) int {
-
 	if sc.stateClientType == WindowStateClient {
 		log.Fatalln("For window state client, use FetchWindowState()")
 	}
@@ -247,7 +277,6 @@ func (sc *StateClient[K]) FetchSimpleState(keys []K, stateIDs []uint16) int {
 // since serializedKeys and dedupedKeys are dependent on Fetch. Return the
 // number of flushed keys: (i) overwrite, (ii) merge, and (iii) delete.
 func (sc *StateClient[K]) FlushSimpleState() (int, int, int) {
-
 	if sc.stateClientType == WindowStateClient {
 		log.Fatalln("For window state client, use FlushWindowState()")
 	}
@@ -337,9 +366,25 @@ func (sc *StateClient[K]) FlushSimpleState() (int, int, int) {
 	return numOverwrite, numMerge, numDelete
 }
 
+func (sc *StateClient[K]) FetchLiveSimpleState(stateID uint16, key K, keyIndex int) any {
+	// serialize key for key k -> present in serliazed keys map
+	// serializedKey := sc.serializedKeys[stateID][keyIndex]
+	single := make(map[uint16][][]byte)
+	if v, ok := sc.serializedKeys[stateID]; ok && len(v) > keyIndex {
+		single[0] = [][]byte{v[keyIndex]}
+	}
+
+	serializedValues := sc.stateService.GetManyMultiState(
+		sc.operatorID,
+		single,
+		append(make([]int64, 1), int64(keyIndex)),
+	)
+
+	return serializedValues
+}
+
 // Get the state from the local cache
 func (sc *StateClient[K]) GetSimpleState(stateID uint16, key K) any {
-
 	stateCache, ok := sc.cache[stateID]
 	if !ok {
 		log.Fatalf("state ID %d not registered in state client", stateID)
@@ -372,7 +417,6 @@ func (sc *StateClient[K]) FetchWindowState(
 	timestamps []int64,
 	stateIDs []uint16,
 ) int {
-
 	if sc.stateClientType == SimpleStateClient {
 		log.Fatalln("For Simple state client, use FetchSimpleState()")
 	}
@@ -446,7 +490,7 @@ func (sc *StateClient[K]) FetchWindowState(
 	// For fetched state, reset their cache accordingly. For state that is not
 	// requested, clean up the cache for safety.
 
-	// team 5 modification: move SetWindowStateCache operation to to case where cacheEnabled, else 
+	// team 5 modification: move SetWindowStateCache operation to to case where cacheEnabled, else
 	if sc.cacheEnabled {
 		for stateID, stateCache := range sc.cache {
 			if values, ok := serializedValues[stateID]; ok {
@@ -458,13 +502,9 @@ func (sc *StateClient[K]) FetchWindowState(
 			} else {
 				stateCache.CleanUp()
 			}
-		}	
-	} else {	// if cache is disabled (!cacheEnabled)
-
+		}
+	} else { // if cache is disabled (!cacheEnabled)
 	}
-
-
-	
 
 	// Return the number of fetched keys (counting same user key with multiple
 	// states multiple times, also include multiple windows per key)
@@ -480,7 +520,6 @@ func (sc *StateClient[K]) FetchWindowState(
 // dependent on Fetch. Return the number of flushed keys: (i) overwrite, (ii)
 // merge, and (iii) delete.
 func (sc *StateClient[K]) FlushWindowState() (int, int, int) {
-
 	if sc.stateClientType == SimpleStateClient {
 		log.Fatalln("For Simple state client, use FlushSimpleState()")
 	}
@@ -577,7 +616,6 @@ func (sc *StateClient[K]) GetWindowState(
 	key K,
 	timestamp int64,
 ) any {
-
 	stateCache, ok := sc.cache[stateID]
 	if !ok {
 		log.Fatalf("state ID %d not registered in state client", stateID)
@@ -596,7 +634,6 @@ func (sc *StateClient[K]) GetWindowState(
 // DeleteAllAndFlush() must be called after Fetch. We kept the serialized
 // formatted keys from Fetch to avoid duplicate serialization
 func (sc *StateClient[K]) DeleteAllAndFlush() {
-
 	allBucketIDsToDelete := make(map[uint16][]int64)
 	for stateID := range sc.serializedKeys {
 		allBucketIDsToDelete[stateID] = sc.bucketIDs
@@ -611,7 +648,6 @@ func (sc *StateClient[K]) DeleteAllAndFlush() {
 func (sc *StateClient[K]) DeleteManyAndFlush(
 	pairs map[KeyAndStartTime[K]]struct{},
 ) {
-
 	// Identify the affected serialized keys and their corresponding bucket IDs
 	allSerializedKeysToDelete := make(map[uint16][][]byte)
 	allBucketIDsToDelete := make(map[uint16][]int64)
@@ -655,7 +691,6 @@ func (sc *StateClient[K]) DeleteManyAndFlush(
 
 // Calculate the bucket ID given the key
 func (sc *StateClient[K]) GetBucketIdx(key K) uint64 {
-
 	ptrToKey := unsafe.Pointer(&key)
 	serializedKey := make([]byte, sc.keySizer(ptrToKey))
 	sc.keyEncoder(ptrToKey, serializedKey)

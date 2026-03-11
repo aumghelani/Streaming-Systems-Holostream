@@ -65,7 +65,6 @@ func NewJoin[OUT, IN1, IN2 tuple.Tuple, K comparable, V1 stateType.StateType, V2
 	keyAssigner2 *ka.KeyAssigner[IN2, K],
 	f2 func(IN2, V1, V2, collector.Collector),
 ) *Join[OUT, IN1, IN2, K, V1, V2] {
-
 	join := &Join[OUT, IN1, IN2, K, V1, V2]{
 		StatefulOperatorBase2Upstream: NewStatefulOperatorBase2Upstream(
 			name,
@@ -102,7 +101,6 @@ func (j *Join[OUT, IN1, IN2, K, V1, V2]) ProcessBatch(
 	workUnit buffer.WorkUnit,
 	subSupplierName string,
 ) {
-
 	switch subSupplierName {
 	case j.UpstreamName1:
 		processBatchJoin(
@@ -157,7 +155,6 @@ func processBatchJoin[IN tuple.Tuple, K comparable, V1 stateType.StateType, V2 s
 	f func(IN, V1, V2, collector.Collector),
 	collector collector.Collector,
 ) {
-
 	batch, ok := workUnit.(*buffer.Batch[IN])
 	if !ok {
 		log.Fatalln("Failed to convert workUnit to Batch[IN]")
@@ -169,30 +166,51 @@ func processBatchJoin[IN tuple.Tuple, K comparable, V1 stateType.StateType, V2 s
 		keys[i] = keyAssigner.GetKey(record)
 	}
 
-	// Prefetch the batch state to memory before processing
-	stateClient.FetchSimpleState(keys, []uint16{stateID1, stateID2})
+	if stateClient.CacheEnabled() {
+		stateClient.FetchSimpleState(keys, []uint16{stateID1, stateID2})
 
-	var state1 V1
-	var state2 V2
-	for i, record := range batch.Records[0:batch.TotalNumRecords] {
+		var state1 V1
+		var state2 V2
+		for i, record := range batch.Records[0:batch.TotalNumRecords] {
 
-		// Get state for current record
-		state1, ok = stateClient.GetSimpleState(stateID1, keys[i]).(V1)
-		if !ok {
-			log.Fatalln("Fetched state1 failed for type assertion")
+			// Get state for current record
+			state1, ok = stateClient.GetSimpleState(stateID1, keys[i]).(V1)
+			if !ok {
+				log.Fatalln("Fetched state1 failed for type assertion")
+			}
+			state2, ok = stateClient.GetSimpleState(stateID2, keys[i]).(V2)
+			if !ok {
+				log.Fatalln("Fetched state2 failed for type assertion")
+			}
+
+			// Store the timestamp of the input record - this is used to assign
+			// timestamp for the output record in Emit()
+			collector.SetCurrentTimestamp(record.GetTimestamp())
+
+			// Execute UDF to process the input record
+			f(record, state1, state2, collector)
 		}
-		state2, ok = stateClient.GetSimpleState(stateID2, keys[i]).(V2)
-		if !ok {
-			log.Fatalln("Fetched state2 failed for type assertion")
+		// Flush local cache to StateService
+		stateClient.FlushSimpleState()
+	} else {
+		stateClient.Serialize(keys, []uint16{stateID1, stateID2})
+		var state1 V1
+		var state2 V2
+
+		for i, record := range batch.Records[0:batch.TotalNumRecords] {
+			state1, ok = stateClient.FetchLiveSimpleState(stateID1, keys[i], i).(V1)
+			if !ok {
+				log.Fatalln("Fetched state1 failed for type assertion")
+			}
+			state2, ok = stateClient.FetchLiveSimpleState(stateID2, keys[i], i).(V2)
+			if !ok {
+				log.Fatalln("Fetched state2 failed for type assertion")
+			}
+
+			collector.SetCurrentTimestamp(record.GetTimestamp())
+			f(record, state1, state2, collector)
 		}
 
-		// Store the timestamp of the input record - this is used to assign
-		// timestamp for the output record in Emit()
-		collector.SetCurrentTimestamp(record.GetTimestamp())
-
-		// Execute UDF to process the input record
-		f(record, state1, state2, collector)
+		// cleanup
 	}
-	// Flush local cache to StateService
-	stateClient.FlushSimpleState()
 }
