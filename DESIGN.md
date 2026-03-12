@@ -100,6 +100,18 @@ Success indicator will be better throughput (events processed per minute) and la
 
 <!-- How are tasks broken down and assigned? What can be done in parallel?
      What are each member's strengths and how do you complement each other? -->
+To prioritize the midterm goal of implementing cache disabling, we are breaking down immediate tasks as
+
+1. Implementing a cacheEnabled flag and then modifying GetSimpleState and GetWindowState. Audrey, Sanyam, and Akash are currently working in parallel on implementing this, discussing approaches.  
+
+2. Deciding which metrics to use for evaluation and create a benchmark; this can be done in parallel with the cacheEnabled flag implementation & handling. To begin with, we've determined that MetricCollector already provides throughput rate via output rate, which we will use. For cache disabling, we also want to implement additional per-batch metrics; one of these would be the time between a batch fetch call and the batch flush. Aum and Brian are working on developing our per-batch time metric. 
+
+3. Testing the cache disabling implementation for correctness, for instance on the PA1 taxi streaming query. Naturally this has to happen after the cache disabling mechanism has been implemented. Correctness ideally includes fetching the correct number of keys, the cacheEnabled flag working as intended, and handling of missing keys (the current cache implementation handles missing keys by storing them as empty state in cache).
+
+4. Evaluating the cache disabling implementation on our chosen metrics. This has to happen after the cache disabling is implemented and functioning correctly / as expected. The evaluation will compared metrics with cache disabled vs cache enabled. 
+
+
+Original task breakdown: 
 Sanyam Jain: Cross batch pre-fetching and caching policies.\
 Audrey Ballarin: Cache disabling flag & MetricCollector setup\
 Brian Choi: Cache bypass, Correctness unit tests.\
