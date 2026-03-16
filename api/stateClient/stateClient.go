@@ -155,9 +155,23 @@ func (sc *StateClient[K]) Setup(
 	}
 }
 
+// IsCacheDisabled returns cached disabled flag
+func (sc *StateClient[K]) IsCacheDisabled() bool {
+	return sc.disableStateCache
+}
+
 /******************************************************************************
 						StateClient APIs for Simple State
 ******************************************************************************/
+
+// FetchSingleSimpleState is a thin wrapper around FetchSimpleState to fetch a
+// single record
+func (sc *StateClient[K]) FetchSingleSimpleState(
+	key K,
+	stateIDs []uint16,
+) int {
+	return sc.FetchSimpleState([]K{key}, stateIDs)
+}
 
 // Fetch simple state from StateService to memory cache for specified state IDs
 // 1. Serialize requested keys
@@ -348,6 +362,16 @@ func (sc *StateClient[K]) GetSimpleState(stateID uint16, key K) any {
 /******************************************************************************
 						StateClient APIs for Window State
 ******************************************************************************/
+
+// FetchSingleWindowState is a thin wrapper around FetchWindowState to fetch for
+// a single key
+func (sc *StateClient[K]) FetchSingleWindowState(
+	key K,
+	timestamp int64,
+	stateIDs []uint16,
+) int {
+	return sc.FetchWindowState([]K{key}, []int64{timestamp}, stateIDs)
+}
 
 // Fetch window state from StateService to memory cache for specified state IDs
 // 1. Serialize requested keys
