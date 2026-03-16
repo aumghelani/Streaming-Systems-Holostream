@@ -34,7 +34,6 @@ const (
 )
 
 type StateClient[K comparable] struct {
-
 	// Copy of current operator ID
 	operatorID uint16
 
@@ -46,6 +45,9 @@ type StateClient[K comparable] struct {
 
 	// Simple state client or Window state client
 	stateClientType StateClientType
+
+	// Whether the batch-oriented state cache is disabled via config.
+	disableStateCache bool
 
 	// Key hash function used to calculate the bucket idx given the key.
 	keyHashFunc hash.HashFunc
@@ -99,7 +101,6 @@ func NewStateClient[K comparable](
 func RegisterState[T stateType.StateType, K comparable](
 	sc *StateClient[K],
 ) uint16 {
-
 	curStateID := sc.curStateIdCounter
 	sc.curStateIdCounter++
 
@@ -126,6 +127,7 @@ func (sc *StateClient[K]) Setup(
 ) {
 	sc.operatorID = operatorID
 	sc.stateService = stateService
+	sc.disableStateCache = config.DisableStateCache
 	sc.keyHashFunc = hash.GetKeyHashFunc(config)
 	sc.numBuckets = config.NumBuckets
 
@@ -145,11 +147,9 @@ func (sc *StateClient[K]) Setup(
 	// Disable incremental serialization at flush for TiKV since it does not
 	// support merge operation. Currently missing merge support for memory state
 	// backend - disable incremental serialization for memory too.
-	allowIncrementalSerialization := true
-	if config.StateBackendType == "tikv" ||
-		config.StateBackendType == "memory" {
-		allowIncrementalSerialization = false
-	}
+	allowIncrementalSerialization := config.StateBackendType != "tikv" &&
+		config.StateBackendType != "memory"
+
 	for _, cache := range sc.cache {
 		cache.Setup(allowIncrementalSerialization)
 	}
@@ -168,7 +168,6 @@ func (sc *StateClient[K]) Setup(
 // counted multiple times. If key not found in state service, it is counted as
 // fetched as well since it is set to empty state in cache.
 func (sc *StateClient[K]) FetchSimpleState(keys []K, stateIDs []uint16) int {
-
 	if sc.stateClientType == WindowStateClient {
 		log.Fatalln("For window state client, use FetchWindowState()")
 	}
@@ -241,7 +240,6 @@ func (sc *StateClient[K]) FetchSimpleState(keys []K, stateIDs []uint16) int {
 // since serializedKeys and dedupedKeys are dependent on Fetch. Return the
 // number of flushed keys: (i) overwrite, (ii) merge, and (iii) delete.
 func (sc *StateClient[K]) FlushSimpleState() (int, int, int) {
-
 	if sc.stateClientType == WindowStateClient {
 		log.Fatalln("For window state client, use FlushWindowState()")
 	}
@@ -333,7 +331,6 @@ func (sc *StateClient[K]) FlushSimpleState() (int, int, int) {
 
 // Get the state from the local cache
 func (sc *StateClient[K]) GetSimpleState(stateID uint16, key K) any {
-
 	stateCache, ok := sc.cache[stateID]
 	if !ok {
 		log.Fatalf("state ID %d not registered in state client", stateID)
@@ -366,7 +363,6 @@ func (sc *StateClient[K]) FetchWindowState(
 	timestamps []int64,
 	stateIDs []uint16,
 ) int {
-
 	if sc.stateClientType == SimpleStateClient {
 		log.Fatalln("For Simple state client, use FetchSimpleState()")
 	}
@@ -465,7 +461,6 @@ func (sc *StateClient[K]) FetchWindowState(
 // dependent on Fetch. Return the number of flushed keys: (i) overwrite, (ii)
 // merge, and (iii) delete.
 func (sc *StateClient[K]) FlushWindowState() (int, int, int) {
-
 	if sc.stateClientType == SimpleStateClient {
 		log.Fatalln("For Simple state client, use FlushSimpleState()")
 	}
@@ -562,7 +557,6 @@ func (sc *StateClient[K]) GetWindowState(
 	key K,
 	timestamp int64,
 ) any {
-
 	stateCache, ok := sc.cache[stateID]
 	if !ok {
 		log.Fatalf("state ID %d not registered in state client", stateID)
@@ -581,7 +575,6 @@ func (sc *StateClient[K]) GetWindowState(
 // DeleteAllAndFlush() must be called after Fetch. We kept the serialized
 // formatted keys from Fetch to avoid duplicate serialization
 func (sc *StateClient[K]) DeleteAllAndFlush() {
-
 	allBucketIDsToDelete := make(map[uint16][]int64)
 	for stateID := range sc.serializedKeys {
 		allBucketIDsToDelete[stateID] = sc.bucketIDs
@@ -596,7 +589,6 @@ func (sc *StateClient[K]) DeleteAllAndFlush() {
 func (sc *StateClient[K]) DeleteManyAndFlush(
 	pairs map[KeyAndStartTime[K]]struct{},
 ) {
-
 	// Identify the affected serialized keys and their corresponding bucket IDs
 	allSerializedKeysToDelete := make(map[uint16][][]byte)
 	allBucketIDsToDelete := make(map[uint16][]int64)
@@ -640,7 +632,6 @@ func (sc *StateClient[K]) DeleteManyAndFlush(
 
 // Calculate the bucket ID given the key
 func (sc *StateClient[K]) GetBucketIdx(key K) uint64 {
-
 	ptrToKey := unsafe.Pointer(&key)
 	serializedKey := make([]byte, sc.keySizer(ptrToKey))
 	sc.keyEncoder(ptrToKey, serializedKey)
