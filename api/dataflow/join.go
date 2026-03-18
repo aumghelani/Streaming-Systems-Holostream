@@ -65,7 +65,6 @@ func NewJoin[OUT, IN1, IN2 tuple.Tuple, K comparable, V1 stateType.StateType, V2
 	keyAssigner2 *ka.KeyAssigner[IN2, K],
 	f2 func(IN2, V1, V2, collector.Collector),
 ) *Join[OUT, IN1, IN2, K, V1, V2] {
-
 	join := &Join[OUT, IN1, IN2, K, V1, V2]{
 		StatefulOperatorBase2Upstream: NewStatefulOperatorBase2Upstream(
 			name,
@@ -102,7 +101,6 @@ func (j *Join[OUT, IN1, IN2, K, V1, V2]) ProcessBatch(
 	workUnit buffer.WorkUnit,
 	subSupplierName string,
 ) {
-
 	switch subSupplierName {
 	case j.UpstreamName1:
 		processBatchJoin(
@@ -151,16 +149,53 @@ func (j *Join[OUT, IN1, IN2, K, V1, V2]) OutputTupleType1() OUT {
 func processBatchJoin[IN tuple.Tuple, K comparable, V1 stateType.StateType, V2 stateType.StateType](
 	workUnit buffer.WorkUnit,
 	keyAssigner *ka.KeyAssigner[IN, K],
-	stateClient *stateClient.StateClient[K],
+	sc *stateClient.StateClient[K],
 	stateID1 uint16,
 	stateID2 uint16,
 	f func(IN, V1, V2, collector.Collector),
 	collector collector.Collector,
 ) {
-
 	batch, ok := workUnit.(*buffer.Batch[IN])
 	if !ok {
 		log.Fatalln("Failed to convert workUnit to Batch[IN]")
+	}
+
+	var state1 V1
+	var state2 V2
+
+	if sc.IsCacheDisabled() {
+		for _, record := range batch.Records[0:batch.TotalNumRecords] {
+			key := keyAssigner.GetKey(record)
+
+			state1 = stateClient.FetchDirectSimpleState[V1](
+				sc,
+				key,
+				stateID1,
+			)
+			state2 = stateClient.FetchDirectSimpleState[V2](
+				sc,
+				key,
+				stateID2,
+			)
+
+			collector.SetCurrentTimestamp(record.GetTimestamp())
+
+			f(record, state1, state2, collector)
+
+			stateClient.FlushDirectSimpleState(
+				sc,
+				key,
+				stateID1,
+				state1,
+			)
+			stateClient.FlushDirectSimpleState(
+				sc,
+				key,
+				stateID2,
+				state2,
+			)
+		}
+		return
 	}
 
 	// Extract all key fields from the batch
@@ -170,18 +205,16 @@ func processBatchJoin[IN tuple.Tuple, K comparable, V1 stateType.StateType, V2 s
 	}
 
 	// Prefetch the batch state to memory before processing
-	stateClient.FetchSimpleState(keys, []uint16{stateID1, stateID2})
+	sc.FetchSimpleState(keys, []uint16{stateID1, stateID2})
 
-	var state1 V1
-	var state2 V2
 	for i, record := range batch.Records[0:batch.TotalNumRecords] {
 
 		// Get state for current record
-		state1, ok = stateClient.GetSimpleState(stateID1, keys[i]).(V1)
+		state1, ok = sc.GetSimpleState(stateID1, keys[i]).(V1)
 		if !ok {
 			log.Fatalln("Fetched state1 failed for type assertion")
 		}
-		state2, ok = stateClient.GetSimpleState(stateID2, keys[i]).(V2)
+		state2, ok = sc.GetSimpleState(stateID2, keys[i]).(V2)
 		if !ok {
 			log.Fatalln("Fetched state2 failed for type assertion")
 		}
@@ -194,5 +227,5 @@ func processBatchJoin[IN tuple.Tuple, K comparable, V1 stateType.StateType, V2 s
 		f(record, state1, state2, collector)
 	}
 	// Flush local cache to StateService
-	stateClient.FlushSimpleState()
+	sc.FlushSimpleState()
 }
