@@ -37,7 +37,6 @@ func (s *StateService) GetManyMultiState(
 	keys map[uint16][][]byte,
 	bucketIDs []int64,
 ) map[uint16][][]byte {
-
 	// TODO: operatorID is not used for now since we assume local StateService
 	// only holds state for the local deployed operator. Future PR will make
 	// this generalized - StateLookupTable is organized per operator.
@@ -49,13 +48,44 @@ func (s *StateService) GetManyMultiState(
 	return res
 }
 
+// Read one key from the local state backend.
+func (s *StateService) GetOne(key []byte) []byte {
+	if key == nil {
+		log.Fatalln("No key to get")
+	}
+	return s.StateBackendImpl.Get(key)
+}
+
+// Write one key to the local state backend - overwrite existing value.
+func (s *StateService) SetOne(key []byte, value []byte) {
+	if key == nil {
+		log.Fatalln("No key to set")
+	}
+	s.StateBackendImpl.Set(key, value)
+}
+
+// Merge one key into the local state backend.
+func (s *StateService) MergeOne(key []byte, value []byte) {
+	if key == nil {
+		log.Fatalln("No key to merge")
+	}
+	s.StateBackendImpl.MergeMany([][]byte{key}, [][]byte{value})
+}
+
+// Delete one key from the local state backend.
+func (s *StateService) DeleteOne(key []byte) {
+	if key == nil {
+		log.Fatalln("No key to delete")
+	}
+	s.StateBackendImpl.DeleteMany([][]byte{key})
+}
+
 // Write to local state backend - overwrite existing values
 func (s *StateService) SetManyMultiState(
 	keys map[uint16][][]byte,
 	values map[uint16][][]byte,
 	bucketIDs map[uint16][]int64,
 ) {
-
 	if len(keys) == 0 {
 		log.Fatalln("No keys to set")
 	}
@@ -70,7 +100,6 @@ func (s *StateService) MergeManyMultiState(
 	values map[uint16][][]byte,
 	bucketIDs map[uint16][]int64,
 ) {
-
 	if len(keys) == 0 {
 		log.Fatalln("No keys to merge")
 	}
@@ -84,7 +113,6 @@ func (s *StateService) DeleteMany(
 	keys map[uint16][][]byte,
 	bucketIDs map[uint16][]int64,
 ) {
-
 	if len(keys) == 0 {
 		log.Fatalln("No keys to delete")
 	}
@@ -97,7 +125,6 @@ func (s *StateService) DeleteMany(
 // SetMany() always write to local state backend. This API is currently only
 // used for state migration under stop-and-restart protocol
 func (s *StateService) SetMany(keys [][]byte, values [][]byte) {
-
 	if len(keys) == 0 {
 		return
 	}
@@ -114,7 +141,6 @@ func (s *StateService) ReadLocalBucketRange(
 	lowerBucketIdx int64,
 	upperBucketIdx int64,
 ) ([][]byte, [][]byte) {
-
 	// The boundaries of the bucket should include operator ID and bucket Idx
 	bufSize := constants.OperatorIDSize + constants.BucketIdxSize
 

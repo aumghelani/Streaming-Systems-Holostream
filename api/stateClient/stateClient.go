@@ -53,6 +53,8 @@ type StateClient[K comparable] struct {
 	keyHashFunc hash.HashFunc
 	// Total number of buckets
 	numBuckets int64
+	// Whether append-only updates can be flushed incrementally.
+	allowIncrementalSerialization bool
 
 	// Codec for key
 	keyEncoder network.EncodeFunc
@@ -147,11 +149,11 @@ func (sc *StateClient[K]) Setup(
 	// Disable incremental serialization at flush for TiKV since it does not
 	// support merge operation. Currently missing merge support for memory state
 	// backend - disable incremental serialization for memory too.
-	allowIncrementalSerialization := config.StateBackendType != "tikv" &&
+	sc.allowIncrementalSerialization = config.StateBackendType != "tikv" &&
 		config.StateBackendType != "memory"
 
 	for _, cache := range sc.cache {
-		cache.Setup(allowIncrementalSerialization)
+		cache.Setup(sc.allowIncrementalSerialization)
 	}
 }
 
@@ -171,6 +173,72 @@ func (sc *StateClient[K]) FetchSingleSimpleState(
 	stateIDs []uint16,
 ) int {
 	return sc.FetchSimpleState([]K{key}, stateIDs)
+}
+
+// FetchDirectSimpleState bypasses StateClient cache and reads one state value
+// directly from StateService.
+func FetchDirectSimpleState[T stateType.StateType, K comparable](
+	sc *StateClient[K],
+	key K,
+	stateID uint16,
+) T {
+	if sc.stateClientType == WindowStateClient {
+		log.Fatalln("For window state client, use FetchDirectWindowState()")
+	}
+
+	sc.validateStateIDs([]uint16{stateID})
+
+	serializedKey, _ := sc.encodeSimpleKey(key, stateID)
+	serializedValue := sc.stateService.GetOne(serializedKey)
+
+	var stateVal T
+	stateVal = stateVal.New().(T)
+	if len(serializedValue) > 0 {
+		stateVal.Deserialize(stateVal.GetTupleDecoder(), serializedValue)
+	}
+
+	return stateVal
+}
+
+// FlushDirectSimpleState bypasses StateClient cache and writes one state value
+// directly to StateService.
+func FlushDirectSimpleState[T stateType.StateType, K comparable](
+	sc *StateClient[K],
+	key K,
+	stateID uint16,
+	stateVal T,
+) {
+	if sc.stateClientType == WindowStateClient {
+		log.Fatalln("For window state client, use FlushDirectWindowState()")
+	}
+
+	sc.validateStateIDs([]uint16{stateID})
+
+	serializedKey, _ := sc.encodeSimpleKey(key, stateID)
+
+	if !stateVal.HasValue() {
+		return
+	}
+	if stateVal.IsDeleted() {
+		sc.stateService.DeleteOne(serializedKey)
+		return
+	}
+	if stateVal.IsUpdated() ||
+		(!sc.allowIncrementalSerialization && stateVal.IsAppended()) {
+		serializedValue := stateVal.Serialize(
+			stateVal.GetTupleSizer(),
+			stateVal.GetTupleEncoder(),
+		)
+		sc.stateService.SetOne(serializedKey, serializedValue)
+		return
+	}
+	if stateVal.IsAppended() {
+		serializedValue := stateVal.SerializeInc(
+			stateVal.GetTupleSizer(),
+			stateVal.GetTupleEncoder(),
+		)
+		sc.stateService.MergeOne(serializedKey, serializedValue)
+	}
 }
 
 // Fetch simple state from StateService to memory cache for specified state IDs
