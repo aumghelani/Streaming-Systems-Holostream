@@ -8,8 +8,13 @@ PROCESSING_TIME = "Latency.ProcessingTime"
 BACKPRESSURE = "BackpressureRate"
 IDLE_RATE = "IdleRate"
 
-metric_db_path = "./data/metricDB/metricCollector.db"
-operator_name = "source"
+FETCH_TIME = "Latency.FetchTime"
+PROCESS_TIME = "Latency.ProcessTime"
+FLUSH_TIME = "Latency.FlushTime"
+
+# metric_db_path = "./data/metricDB/metricCollector.db"
+metric_db_path = "./query/taxi/saved_metrics/metricCollector.db"
+operator_name = "routeFrequency"
 
 
 # Return 2 dicts: timestamps_by_worker, metric_values_by_worker
@@ -117,6 +122,23 @@ def _parse_timestamp_to_seconds_since_start(timestamp_str, start_dt):
 timeStampMap, metricValuesMap = load_metric_by_operator(
     OUTPUT_RATE, operator_name, metric_db_path
 )
+print("OutputRate timestamps:", timeStampMap)
+print("OutputRate values:", metricValuesMap)
 
-print(timeStampMap)
-print(metricValuesMap)
+timeStampMap, metricValuesMap = load_metric_by_operator(
+    FETCH_TIME, operator_name, metric_db_path
+)
+print("FetchTime timestamps:", timeStampMap)
+print("FetchTime values:", metricValuesMap)
+
+timeStampMap, metricValuesMap = load_metric_by_operator(
+    PROCESS_TIME, operator_name, metric_db_path
+)
+print("ProcessTime timestamps:", timeStampMap)
+print("ProcessTime values:", metricValuesMap)
+
+timeStampMap, metricValuesMap = load_metric_by_operator(
+    FLUSH_TIME, operator_name, metric_db_path
+)
+print("FlushTime timestamps:", timeStampMap)
+print("FlushTime values:", metricValuesMap)

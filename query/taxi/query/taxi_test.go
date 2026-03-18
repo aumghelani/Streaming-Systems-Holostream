@@ -2,8 +2,10 @@ package taxi
 
 import (
 	"log"
+	"os"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/CS-551/HoloStream/api/dataflow"
 	"github.com/CS-551/HoloStream/api/tuple"
@@ -45,6 +47,7 @@ func TestTaxiCorrectness(t *testing.T) {
 	done := make(chan struct{})
 	log.Println("[E2E] Starting the deployment")
 	config := configuration.Default()
+	config.MetricsInterval = 1 * time.Second
 	numWorkers := 5
 	_, workers, _ := testutils.DeployJob(numWorkers, TaxiTest, config)
 
@@ -63,6 +66,9 @@ func TestTaxiCorrectness(t *testing.T) {
 	// Wait for the test to be compeleted
 	<-done
 	log.Println("[E2E] Test completed")
+
+	// wait for metrics to flush
+	time.Sleep(2 * time.Second)
 
 	//************************************************************
 	// CHECK CORRECTNESS
@@ -109,9 +115,47 @@ func TestTaxiCorrectness(t *testing.T) {
 	// CLEANUP
 	//************************************************************
 
+	// Save metrics DB before cleanup
+	err := os.MkdirAll("../saved_metrics", os.ModePerm)
+	if err != nil {
+		log.Printf("Failed to create saved_metrics dir: %v", err)
+	}
+	err = copyFile(
+		"./data/metricDB/metricCollector.db",
+		"../saved_metrics/metricCollector.db",
+	)
+
+	if err != nil {
+		log.Printf("Failed to save metrics DB: %v", err)
+	}
+	err = copyFile(
+		"./data/metricDB/metricCollector.db-wal",
+		"../saved_metrics/metricCollector.db-wal",
+	)
+
+	if err != nil {
+		log.Printf("Failed to save metrics DB WAL: %v", err)
+	}
+	err = copyFile(
+		"./data/metricDB/metricCollector.db-shm",
+		"../saved_metrics/metricCollector.db-shm",
+	)
+
+	if err != nil {
+		log.Printf("Failed to save metrics DB SHM: %v", err)
+	}
+
 	testutils.CleanUpDataFolder()
 }
 
 func TaxiTest() *dataflow.Dataflow {
 	return CreateTaxiDataFlow(400)
+}
+
+func copyFile(src, dst string) error {
+	input, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, input, 0644)
 }
