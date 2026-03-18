@@ -29,7 +29,7 @@ func NewSimpleStateCache[K comparable, V stateType.StateType]() *SimpleStateCach
 
 // Setup at runtime (task placement time) - init codec
 func (s *SimpleStateCache[K, V]) Setup(allowIncSerialization bool) {
-	s.StateCacheBase.setup(allowIncSerialization)
+	s.setup(allowIncSerialization)
 }
 
 // Clear the cache
@@ -49,7 +49,6 @@ func (s *SimpleStateCache[K, V]) SetSimpleStateCache(
 	keys []K,
 	serializedValues [][]byte,
 ) {
-
 	// Hard reset the cache
 	s.cache = make(map[K]V)
 
@@ -100,7 +99,6 @@ func (s *SimpleStateCache[K, V]) GetSimpleStateFlushData(
 		val = s.cache[key]
 
 		if !val.HasValue() {
-
 			// This is an empty state and hasn't been updated since fetch
 			continue
 		} else if val.IsDeleted() {
@@ -162,7 +160,6 @@ func (s *SimpleStateCache[K, V]) GetSimpleStateFlushData(
 // could be an empty state - SetSimpleStateCache init an empty state for
 // non-existing keys
 func (s *SimpleStateCache[K, V]) GetSimpleState(key K) any {
-
 	val, ok := s.cache[key]
 	if !ok {
 		log.Fatalln(
