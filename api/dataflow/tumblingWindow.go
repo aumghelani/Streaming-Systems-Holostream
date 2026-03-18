@@ -103,8 +103,19 @@ func (tw *TumblingWindow[IN, OUT, K, V]) ProcessBatch(
 		window_starts[i] = tw.getWindowStartTime(record.GetTimestamp())
 	}
 
+	// (---- start timing the fetch segment ----
+	fetchStart := time.Now()
+
 	// Fetch state to local cache
 	tw.StateClient.FetchWindowState(keys, window_starts, []uint16{tw.StateID})
+
+	if tw.MetricCollector != nil {
+		tw.MetricCollector.UpdateFetchTime(time.Since(fetchStart))
+	}
+	// ---- End of fetch segment ----)
+
+	// (---- start timing the process segment ----
+	processStart := time.Now()
 
 	var window_start int64
 	var curState V
@@ -128,8 +139,22 @@ func (tw *TumblingWindow[IN, OUT, K, V]) ProcessBatch(
 		curState.CopyFrom(tw.Aggregator.AddFunc(curState, record))
 	}
 
+	if tw.MetricCollector != nil {
+		tw.MetricCollector.UpdateProcessTime(time.Since(processStart))
+	}
+
+	// ---- End of process segment ----)
+
+	// (---- Start timing the flush segment
+	flushStart := time.Now()
+
 	// Flush the state to the state service
 	tw.StateClient.FlushWindowState()
+
+	if tw.MetricCollector != nil {
+		tw.MetricCollector.UpdateFlushTime(time.Since(flushStart))
+	}
+	// ---- End of flush segment ----)
 }
 
 // Processing time watermark
