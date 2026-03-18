@@ -56,6 +56,11 @@ type MetricCollector struct {
 	// Backpressure percentage (%): percentage of time spent on waiting for the
 	// output buffer to have available space
 	backpressureRate *Percentage
+
+	// Per-batch state access latency segments (nanoseconds)
+	fetchTime   *Average
+	processTime *Average
+	flushTime   *Average
 }
 
 func NewMetricCollector(
@@ -78,6 +83,9 @@ func NewMetricCollector(
 		latency:          NewLatency(),
 		idleRate:         NewPercentage(metricsInterval),
 		backpressureRate: NewPercentage(metricsInterval),
+		fetchTime:        NewAverage(),
+		processTime:      NewAverage(),
+		flushTime:        NewAverage(),
 	}
 }
 
@@ -166,6 +174,15 @@ func (mc *MetricCollector) collectMetrics() []*pb.MetricData {
 		},
 		{
 			MetricValue: mc.backpressureRate.Get(), MetricType: "BackpressureRate",
+		},
+		{
+			MetricValue: mc.fetchTime.Get(), MetricType: "Latency.FetchTime",
+		},
+		{
+			MetricValue: mc.processTime.Get(), MetricType: "Latency.ProcessTime",
+		},
+		{
+			MetricValue: mc.flushTime.Get(), MetricType: "Latency.FlushTime",
 		},
 	}
 
@@ -280,4 +297,28 @@ func (mc *MetricCollector) UpdateIdleTime(dur time.Duration) {
 // available space. This is called upon pushing work unit into the Collector
 func (mc *MetricCollector) UpdateBackpressureTime(dur time.Duration) {
 	mc.backpressureRate.Inc(dur)
+}
+
+// Update the fetch latency for a batch. This method is called after
+// FetchSimpleState() or FetchWindowState() completes. The duration is
+// computed as the time difference between the start of the fetch and
+// when it returns.
+func (mc *MetricCollector) UpdateFetchTime(dur time.Duration) {
+	mc.fetchTime.Inc(dur.Nanoseconds())
+}
+
+// Update the process latency for a batch. This method is called after
+// the record iteration loop completes. The duration is computed as the
+// time difference between the start of the processing loop and when
+// the last record has been processed.
+func (mc *MetricCollector) UpdateProcessTime(dur time.Duration) {
+	mc.processTime.Inc(dur.Nanoseconds())
+}
+
+// Update the flush latency for a batch. This method is called after
+// FlushSimpleState() or FlushWindowState() completes. The duration is
+// computed as the time difference between the start of the flush and
+// when it returns.
+func (mc *MetricCollector) UpdateFlushTime(dur time.Duration) {
+	mc.flushTime.Inc(dur.Nanoseconds())
 }
