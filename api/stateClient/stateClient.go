@@ -35,9 +35,6 @@ const (
 
 type StateClient[K comparable] struct {
 
-	// adding cache enabled/disabled flag
-	cacheEnabled bool
-
 	// Copy of current operator ID
 	operatorID uint16
 
@@ -82,6 +79,9 @@ type StateClient[K comparable] struct {
 	// [Window State Cache Only] Along with dedupedKeys, window state also needs
 	// to track the start time of each window
 	dedupedWindowStartTimes []int64
+
+	// Flag to confirm if cach is to be bypassed
+	cacheBypass bool
 }
 
 /******************************************************************************
@@ -95,6 +95,7 @@ func NewStateClient[K comparable](
 		curStateIdCounter: 0,
 		stateClientType:   stateClientType,
 		cache:             make(map[uint16]stateCache.StateCache[K]),
+		cacheBypass:       false,
 	}
 }
 
@@ -104,7 +105,6 @@ func RegisterState[T stateType.StateType, K comparable](
 ) uint16 {
 
 	curStateID := sc.curStateIdCounter
-	sc.curStateIdCounter++
 
 	switch sc.stateClientType {
 	case SimpleStateClient:
@@ -115,6 +115,7 @@ func RegisterState[T stateType.StateType, K comparable](
 		log.Fatalf("unknown state client type: %v", sc.stateClientType)
 	}
 
+	sc.curStateIdCounter++
 	return curStateID
 }
 
@@ -131,9 +132,7 @@ func (sc *StateClient[K]) Setup(
 	sc.stateService = stateService
 	sc.keyHashFunc = hash.GetKeyHashFunc(config)
 	sc.numBuckets = config.NumBuckets
-
-	// initialize the cacheEnabled flag
-	sc.cacheEnabled = true
+	sc.cacheBypass = config.CacheBypass
 
 	// Get codec for key
 	var key K
@@ -165,6 +164,13 @@ func (sc *StateClient[K]) Setup(
 						StateClient APIs for Simple State
 ******************************************************************************/
 
+// The Fetch writes to cache after fetching the state. This behaviour needs to
+// be changed depending on the flag.
+// 1. We need a new function that only returns the fetched state and does not
+// set it to the cache.
+// 2. And we will probably need to update all the operators to access the data
+// through this new func instead of accessing the cache
+
 // Fetch simple state from StateService to memory cache for specified state IDs
 // 1. Serialize requested keys
 // 2. Request StateSerive
@@ -173,8 +179,11 @@ func (sc *StateClient[K]) Setup(
 // Return the number of fetched keys - same user key with multiple states are
 // counted multiple times. If key not found in state service, it is counted as
 // fetched as well since it is set to empty state in cache.
+// Decompose this function into a fetch part and cache update part
 func (sc *StateClient[K]) FetchSimpleState(keys []K, stateIDs []uint16) int {
-
+	if sc.cacheBypass {
+		return 0
+	}
 	if sc.stateClientType == WindowStateClient {
 		log.Fatalln("For window state client, use FetchWindowState()")
 	}
@@ -236,6 +245,48 @@ func (sc *StateClient[K]) FetchSimpleState(keys []K, stateIDs []uint16) int {
 	// Return the number of fetched keys (counting same user key with multiple
 	// states multiple times). If key not found in state service, it is counted
 	// as fetched as well since it is set to empty state in cache.
+	numFetchedKeys := 0
+	for _, values := range serializedValues {
+		numFetchedKeys += len(values)
+	}
+	return numFetchedKeys
+}
+
+func (sc *StateClient[K]) FetchSingleSimpleState(key K, stateID uint16) int {
+	if sc.stateClientType == WindowStateClient {
+		log.Fatalln("For window state client, use FetchWindowState()")
+	}
+	sc.validateStateIDs([]uint16{stateID})
+
+	sc.dedupedKeys = []K{key}
+
+	// Allocate space for serialized keys
+	sc.serializedKeys = make(map[uint16][][]byte)
+	sc.serializedKeys[stateID] = make([][]byte, 0, len(sc.dedupedKeys))
+
+	sc.bucketIDs = make([]int64, len(sc.dedupedKeys))
+
+	serializedKey, bucketId := sc.encodeSimpleKey(key, stateID)
+	sc.bucketIDs[0] = bucketId
+	sc.serializedKeys[stateID] = append(
+		sc.serializedKeys[stateID],
+		serializedKey,
+	)
+
+	// Fetch state values from StateService
+	serializedValues := sc.stateService.GetManyMultiState(
+		sc.operatorID,
+		sc.serializedKeys,
+		sc.bucketIDs,
+	)
+
+	for stateID, stateCache := range sc.cache {
+		if values, ok := serializedValues[stateID]; ok {
+			stateCache.SetSimpleStateCache(sc.dedupedKeys, values)
+		} else {
+			stateCache.CleanUp()
+		}
+	}
 	numFetchedKeys := 0
 	for _, values := range serializedValues {
 		numFetchedKeys += len(values)
@@ -337,9 +388,15 @@ func (sc *StateClient[K]) FlushSimpleState() (int, int, int) {
 	return numOverwrite, numMerge, numDelete
 }
 
+// YESSS, this is where we will change the behaviour according to CacheBypass
+// flag
 // Get the state from the local cache
 func (sc *StateClient[K]) GetSimpleState(stateID uint16, key K) any {
 
+	if sc.cacheBypass {
+		// sc.FetchSingleSimpleState(key, stateID)
+		sc.FetchSimpleState([]K{key}, []uint16{stateID})
+	}
 	stateCache, ok := sc.cache[stateID]
 	if !ok {
 		log.Fatalf("state ID %d not registered in state client", stateID)
@@ -446,25 +503,22 @@ func (sc *StateClient[K]) FetchWindowState(
 	// For fetched state, reset their cache accordingly. For state that is not
 	// requested, clean up the cache for safety.
 
-	// team 5 modification: move SetWindowStateCache operation to to case where cacheEnabled, else 
-	if sc.cacheEnabled {
-		for stateID, stateCache := range sc.cache {
-			if values, ok := serializedValues[stateID]; ok {
-				stateCache.SetWindowStateCache(
-					sc.dedupedKeys,
-					sc.dedupedWindowStartTimes,
-					values,
-				)
-			} else {
-				stateCache.CleanUp()
-			}
-		}	
-	} else {	// if cache is disabled (!cacheEnabled)
+	// team 5 modification: move SetWindowStateCache operation to to case where cacheEnabled, else
+	// if sc.cacheEnabled {
+	// 	for stateID, stateCache := range sc.cache {
+	// 		if values, ok := serializedValues[stateID]; ok {
+	// 			stateCache.SetWindowStateCache(
+	// 				sc.dedupedKeys,
+	// 				sc.dedupedWindowStartTimes,
+	// 				values,
+	// 			)
+	// 		} else {
+	// 			stateCache.CleanUp()
+	// 		}
+	// 	}
+	// } else { // if cache is disabled (!cacheEnabled)
 
-	}
-
-
-	
+	// }
 
 	// Return the number of fetched keys (counting same user key with multiple
 	// states multiple times, also include multiple windows per key)
