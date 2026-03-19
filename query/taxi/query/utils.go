@@ -54,7 +54,8 @@ func TaxiTripFileSource() *dataflow.Source[*models.TaxiTrip] {
 			rateLimiter,
 			0,
 			true,
-			"./query/taxi/tripData/taxi_trips.csv",
+			//./query/taxi/tripData/taxi_trips.csv",
+			"../tripData/taxi_trips.csv",
 		),
 	)
 

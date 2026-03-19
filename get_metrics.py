@@ -13,8 +13,12 @@ PROCESS_TIME = "Latency.ProcessTime"
 FLUSH_TIME = "Latency.FlushTime"
 
 # metric_db_path = "./data/metricDB/metricCollector.db"
-metric_db_path = "./query/taxi/saved_metrics/metricCollector.db"
-operator_name = "routeFrequency"
+# metric_db_path = "./query/taxi/saved_metrics/metricCollector.db"
+metric_db_path = "./query/taxi/saved_metrics_csv/metricCollector.db"
+
+source_operator = "taxiSource"
+stateful_operator = "routeFrequency"
+sink_operator = "sink"
 
 
 # Return 2 dicts: timestamps_by_worker, metric_values_by_worker
@@ -119,26 +123,46 @@ def _parse_timestamp_to_seconds_since_start(timestamp_str, start_dt):
     return int(diff)
 
 
-timeStampMap, metricValuesMap = load_metric_by_operator(
-    OUTPUT_RATE, operator_name, metric_db_path
-)
-print("OutputRate timestamps:", timeStampMap)
-print("OutputRate values:", metricValuesMap)
+print("---- All operator IDs in DB ----")
+conn = sqlite3.connect(metric_db_path)
+cursor = conn.cursor()
+cursor.execute("SELECT DISTINCT operator_id FROM metrics ORDER BY operator_id")
+for row in cursor.fetchall():
+    print(f"  {row[0]}")
+conn.close()
+print()
+
 
 timeStampMap, metricValuesMap = load_metric_by_operator(
-    FETCH_TIME, operator_name, metric_db_path
+    OUTPUT_RATE, source_operator, metric_db_path
+)
+print("Source OutputRate timestamps:", timeStampMap)
+print("Source OutputRate values:", metricValuesMap)
+
+timeStampMap, metricValuesMap = load_metric_by_operator(
+    INPUT_RATE, sink_operator, metric_db_path
+)
+print("Sink InputRate timestamps:", timeStampMap)
+print("Sink InputRate values:", metricValuesMap)
+print()
+ 
+
+print(f"----Per Batch Latency ({stateful_operator})----")
+ 
+timeStampMap, metricValuesMap = load_metric_by_operator(
+    FETCH_TIME, stateful_operator, metric_db_path
 )
 print("FetchTime timestamps:", timeStampMap)
 print("FetchTime values:", metricValuesMap)
-
+ 
 timeStampMap, metricValuesMap = load_metric_by_operator(
-    PROCESS_TIME, operator_name, metric_db_path
+    PROCESS_TIME, stateful_operator, metric_db_path
 )
 print("ProcessTime timestamps:", timeStampMap)
 print("ProcessTime values:", metricValuesMap)
-
+ 
 timeStampMap, metricValuesMap = load_metric_by_operator(
-    FLUSH_TIME, operator_name, metric_db_path
+    FLUSH_TIME, stateful_operator, metric_db_path
 )
 print("FlushTime timestamps:", timeStampMap)
 print("FlushTime values:", metricValuesMap)
