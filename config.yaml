@@ -71,10 +71,9 @@ TiKVAddr: 192.168.1.101:2379
 # State is truncated into chunks of this size for migration
 StateMigrationChunkSize: 1048576
 
-# If operators should bypass caching state entirely and directly interface with
-# the state backend or not. (True means cache will be bypassed, false means
-# state will be stored in cache upon fetch)
-CacheBypass: True
+# Disable the batch-oriented state cache in StateClient. When true, operators
+# fetch and flush state per record instead of caching state for the whole batch.
+DisableStateCache: false
 
 ###############################################################################
 #                         Configs for key partitioning                        #

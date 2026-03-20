@@ -95,6 +95,41 @@ func (tw *TumblingWindow[IN, OUT, K, V]) ProcessBatch(
 		log.Fatalln("Input to ProcessBatch() should be Batch[T]")
 	}
 
+	if tw.StateClient.IsCacheDisabled() {
+		for _, record := range batch.Records[0:batch.TotalNumRecords] {
+			key := tw.KeyAssigner.GetKey(record)
+			window_start := tw.getWindowStartTime(record.GetTimestamp())
+
+			// read state from pebble
+			curState := stateClient.FetchDirectWindowState[V](
+				tw.StateClient,
+				key,
+				window_start,
+				tw.StateID,
+			)
+
+			// init new window if state is empty (First record for this key in this window)
+			// init accumulator and register window
+			if !curState.HasValue() {
+				curState.CopyFrom(tw.Aggregator.NewFunc())
+				tw.Index.Add(key, window_start)
+			}
+
+			// Apply operator logic
+			curState.CopyFrom(tw.Aggregator.AddFunc(curState, record))
+
+			// write state directly back to state backend
+			stateClient.FlushDirectWindowState(
+				tw.StateClient,
+				key,
+				window_start,
+				tw.StateID,
+				curState,
+			)
+		}
+		return
+	}
+
 	// Extract key fields & timestamps from the batch
 	keys := make([]K, batch.TotalNumRecords)
 	window_starts := make([]int64, batch.TotalNumRecords)
