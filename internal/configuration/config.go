@@ -155,7 +155,8 @@ func Default() *Configuration {
 		PebbleSyncOnWrite:       false,
 		TiKVAddr:                "192.168.1.101:2379",
 		StateMigrationChunkSize: 1048576,
-		DisableStateCache:       false,
+		// DisableStateCache:       false,
+		DisableStateCache: true,
 		// Configs for key partitioning
 		NumBuckets:             1024,
 		HashFuncType:           "murmurhash",

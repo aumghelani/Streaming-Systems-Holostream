@@ -73,7 +73,7 @@ StateMigrationChunkSize: 1048576
 
 # Disable the batch-oriented state cache in StateClient. When true, operators
 # fetch and flush state per record instead of caching state for the whole batch.
-DisableStateCache: false
+DisableStateCache: true
 
 ###############################################################################
 #                         Configs for key partitioning                        #

@@ -96,9 +96,14 @@ func (tw *TumblingWindow[IN, OUT, K, V]) ProcessBatch(
 	}
 
 	if tw.StateClient.IsCacheDisabled() {
+		log.Println("YOU ARE ENTERING THE CACHE DISABLED BRANCH")
+
 		for _, record := range batch.Records[0:batch.TotalNumRecords] {
 			key := tw.KeyAssigner.GetKey(record)
 			window_start := tw.getWindowStartTime(record.GetTimestamp())
+
+			// (---- start timing the fetch segment ----
+			fetchStart := time.Now()
 
 			// read state from pebble
 			curState := stateClient.FetchDirectWindowState[V](
@@ -108,6 +113,11 @@ func (tw *TumblingWindow[IN, OUT, K, V]) ProcessBatch(
 				tw.StateID,
 			)
 
+			if tw.MetricCollector != nil {
+				tw.MetricCollector.UpdateFetchTime(time.Since(fetchStart))
+			}
+			// ---- End of fetch segment ----)
+
 			// init new window if state is empty (First record for this key in this window)
 			// init accumulator and register window
 			if !curState.HasValue() {
@@ -115,8 +125,20 @@ func (tw *TumblingWindow[IN, OUT, K, V]) ProcessBatch(
 				tw.Index.Add(key, window_start)
 			}
 
+			// (---- start timing the process segment ----
+			processStart := time.Now()
+
 			// Apply operator logic
 			curState.CopyFrom(tw.Aggregator.AddFunc(curState, record))
+
+			if tw.MetricCollector != nil {
+				tw.MetricCollector.UpdateProcessTime(time.Since(processStart))
+			}
+
+			// ---- End of process segment ----)
+
+			// (---- Start timing the flush segment
+			flushStart := time.Now()
 
 			// write state directly back to state backend
 			stateClient.FlushDirectWindowState(
@@ -126,9 +148,16 @@ func (tw *TumblingWindow[IN, OUT, K, V]) ProcessBatch(
 				tw.StateID,
 				curState,
 			)
+
+			if tw.MetricCollector != nil {
+				tw.MetricCollector.UpdateFlushTime(time.Since(flushStart))
+			}
+			// ---- End of flush segment ----)
 		}
 		return
 	}
+
+	log.Println("YOU ARE ENTERING THE CACHE ENABLED BRANCH")
 
 	// Extract key fields & timestamps from the batch
 	keys := make([]K, batch.TotalNumRecords)
