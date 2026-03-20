@@ -138,6 +138,7 @@ timeStampMap, metricValuesMap = load_metric_by_operator(
 )
 print("Source OutputRate timestamps:", timeStampMap)
 print("Source OutputRate values:", metricValuesMap)
+print()
 
 timeStampMap, metricValuesMap = load_metric_by_operator(
     INPUT_RATE, sink_operator, metric_db_path
@@ -154,15 +155,26 @@ timeStampMap, metricValuesMap = load_metric_by_operator(
 )
 print("FetchTime timestamps:", timeStampMap)
 print("FetchTime values:", metricValuesMap)
+print()
  
 timeStampMap, metricValuesMap = load_metric_by_operator(
     PROCESS_TIME, stateful_operator, metric_db_path
 )
 print("ProcessTime timestamps:", timeStampMap)
 print("ProcessTime values:", metricValuesMap)
+print()
  
 timeStampMap, metricValuesMap = load_metric_by_operator(
     FLUSH_TIME, stateful_operator, metric_db_path
 )
 print("FlushTime timestamps:", timeStampMap)
 print("FlushTime values:", metricValuesMap)
+print()
+
+TOTAL_BATCH_TIME = "Latency.TotalBatchTime"
+
+timeStampMap, metricValuesMap = load_metric_by_operator(
+    TOTAL_BATCH_TIME, stateful_operator, metric_db_path
+)
+print("TotalBatchTime timestamps:", timeStampMap)
+print("TotalBatchTime values:", metricValuesMap)

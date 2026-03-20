@@ -61,6 +61,8 @@ type MetricCollector struct {
 	fetchTime   *Average
 	processTime *Average
 	flushTime   *Average
+
+	totalBatchTime *Average
 }
 
 func NewMetricCollector(
@@ -86,6 +88,7 @@ func NewMetricCollector(
 		fetchTime:        NewAverage(),
 		processTime:      NewAverage(),
 		flushTime:        NewAverage(),
+		totalBatchTime:   NewAverage(),
 	}
 }
 
@@ -183,6 +186,9 @@ func (mc *MetricCollector) collectMetrics() []*pb.MetricData {
 		},
 		{
 			MetricValue: mc.flushTime.Get(), MetricType: "Latency.FlushTime",
+		},
+		{
+			MetricValue: mc.totalBatchTime.Get(), MetricType: "Latency.TotalBatchTime",
 		},
 	}
 
@@ -321,4 +327,10 @@ func (mc *MetricCollector) UpdateProcessTime(dur time.Duration) {
 // when it returns.
 func (mc *MetricCollector) UpdateFlushTime(dur time.Duration) {
 	mc.flushTime.Inc(dur.Nanoseconds())
+}
+
+// Update the total batch latency. This is called once per batch after all
+// three segments have compleeted.
+func (mc *MetricCollector) UpdateTotalBatchTime(dur time.Duration) {
+	mc.totalBatchTime.Inc(dur.Nanoseconds())
 }

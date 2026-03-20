@@ -96,7 +96,10 @@ func (tw *TumblingWindow[IN, OUT, K, V]) ProcessBatch(
 	}
 
 	if tw.StateClient.IsCacheDisabled() {
-		log.Println("YOU ARE ENTERING THE CACHE DISABLED BRANCH")
+		//log.Println("YOU ARE ENTERING THE CACHE DISABLED BRANCH")
+
+		// (---- start timing comblete batch time ----
+		batchStart := time.Now()
 
 		for _, record := range batch.Records[0:batch.TotalNumRecords] {
 			key := tw.KeyAssigner.GetKey(record)
@@ -154,10 +157,18 @@ func (tw *TumblingWindow[IN, OUT, K, V]) ProcessBatch(
 			}
 			// ---- End of flush segment ----)
 		}
+
+		if tw.MetricCollector != nil {
+			tw.MetricCollector.UpdateTotalBatchTime(time.Since(batchStart))
+		}
+		// ---- End of batch timing ----)
+
 		return
 	}
 
-	log.Println("YOU ARE ENTERING THE CACHE ENABLED BRANCH")
+	//log.Println("YOU ARE ENTERING THE CACHE ENABLED BRANCH")
+	// (---- start timing comblete batch time ----
+	batchStart := time.Now()
 
 	// Extract key fields & timestamps from the batch
 	keys := make([]K, batch.TotalNumRecords)
@@ -219,6 +230,11 @@ func (tw *TumblingWindow[IN, OUT, K, V]) ProcessBatch(
 		tw.MetricCollector.UpdateFlushTime(time.Since(flushStart))
 	}
 	// ---- End of flush segment ----)
+
+	if tw.MetricCollector != nil {
+		tw.MetricCollector.UpdateTotalBatchTime(time.Since(batchStart))
+	}
+	// ---- End of batch timing ----)
 }
 
 // Processing time watermark
