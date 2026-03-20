@@ -88,11 +88,38 @@ func (sm *StatefulMapper2[IN, OUT, K, V1, V2]) ProcessBatch(
 	}
 
 	// Prefetch the batch state to memory before processing
-	sm.StateClient.FetchSimpleState(keys, []uint16{sm.StateID1, sm.StateID2})
+	if !sm.StateClient.IsCacheDisabled() {
+		sm.StateClient.FetchSimpleState(keys, []uint16{sm.StateID1, sm.StateID2})
+	}
 
 	var state1 V1
 	var state2 V2
 	var output OUT
+
+	if sm.StateClient.IsCacheDisabled() {
+		for i, record := range batch.Records[0:batch.TotalNumRecords] {
+
+			// Fetch state for current record directly
+			state1 = stateClient.FetchDirectSimpleState[V1](sm.StateClient, keys[i], sm.StateID1)
+			state2 = stateClient.FetchDirectSimpleState[V2](sm.StateClient, keys[i], sm.StateID2)
+
+			// Execute UDF to process the input record
+			output = sm.F(record, state1, state2)
+
+			// Store the timestamp of the input record - this is used to assign
+			// timestamp for the output record in Emit()
+			sm.Collector.SetCurrentTimestamp(record.GetTimestamp())
+
+			// Call collector to push the output record to the downstream
+			sm.Collector.Emit(output)
+
+			// Flush the changed states for the key
+			stateClient.FlushDirectSimpleState(sm.StateClient, keys[i], sm.StateID1, state1)
+			stateClient.FlushDirectSimpleState(sm.StateClient, keys[i], sm.StateID2, state2)
+		}
+		return
+	}
+
 	for i, record := range batch.Records[0:batch.TotalNumRecords] {
 
 		// Get state for current record
