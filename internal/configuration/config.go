@@ -80,6 +80,11 @@ type Configuration struct {
 	// State is truncated into chunks of this size for migration
 	StateMigrationChunkSize uint64 `yaml:"StateMigrationChunkSize"`
 
+	// If operators should bypass caching state entirely and directly interface with
+	// the state backend or not. (True means cache will be bypassed, false means
+	// state will be stored in cache upon fetch)
+	CacheBypass bool `yaml:"CacheBypass"`
+
 	/**************************************************************************
 					  Key space partitioning related configs
 	**************************************************************************/
@@ -151,6 +156,7 @@ func Default() *Configuration {
 		PebbleSyncOnWrite:       false,
 		TiKVAddr:                "192.168.1.101:2379",
 		StateMigrationChunkSize: 1048576,
+		CacheBypass:             false,
 		// Configs for key partitioning
 		NumBuckets:             1024,
 		HashFuncType:           "murmurhash",
