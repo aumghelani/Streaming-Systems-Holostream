@@ -241,6 +241,63 @@ func FlushDirectSimpleState[T stateType.StateType, K comparable](
 	}
 }
 
+// FetchDirectWindowState bypasses StateClient cache and reads one window state
+// value directly from StateService.
+func FetchDirectWindowState[T stateType.StateType, K comparable](sc *StateClient[K], key K, windowStartTime int64, stateID uint16) T {
+	if sc.stateClientType == SimpleStateClient {
+		log.Fatalln("For simple state client, use FetchDirectSimpleState()")
+	}
+
+	sc.validateStateIDs([]uint16{stateID})
+
+	// Encode key with window start time
+	serializedKey, _ := sc.encodeWindowKey(key, windowStartTime, stateID)
+	// Read directly from Pebble
+	serializedValue := sc.stateService.GetOne(serializedKey)
+
+	// Deserialize into a temp state object
+	var stateVal T
+	stateVal = stateVal.New().(T)
+	if len(serializedValue) > 0 {
+		stateVal.Deserialize(stateVal.GetTupleDecoder(), serializedValue)
+	}
+
+	return stateVal
+}
+
+// FlushDirectWindowState bypasses StateClient cache and writes one window state
+// value directly to StateService.
+func FlushDirectWindowState[T stateType.StateType, K comparable](sc *StateClient[K], key K, windowStartTime int64, stateID uint16, stateVal T) {
+	if sc.stateClientType == SimpleStateClient {
+		log.Fatalln("For simple state client, use FlushDirectSimpleState()")
+	}
+
+	sc.validateStateIDs([]uint16{stateID})
+
+	// Encode key with window start time
+	serializedKey, _ := sc.encodeWindowKey(key, windowStartTime, stateID)
+
+	if !stateVal.HasValue() {
+		return
+	}
+
+	if stateVal.IsDeleted() {
+		sc.stateService.DeleteOne(serializedKey)
+		return
+	}
+
+	if stateVal.IsUpdated() || (!sc.allowIncrementalSerialization && stateVal.IsAppended()) {
+		serializedValue := stateVal.Serialize(stateVal.GetTupleSizer(), stateVal.GetTupleEncoder())
+		sc.stateService.SetOne(serializedKey, serializedValue)
+		return
+	}
+
+	if stateVal.IsAppended() {
+		serializedValue := stateVal.SerializeInc(stateVal.GetTupleSizer(), stateVal.GetTupleEncoder())
+		sc.stateService.MergeOne(serializedKey, serializedValue)
+	}
+}
+
 // Fetch simple state from StateService to memory cache for specified state IDs
 // 1. Serialize requested keys
 // 2. Request StateSerive
