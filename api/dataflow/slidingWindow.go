@@ -61,7 +61,6 @@ func NewSlidingWindow[IN tuple.Tuple, OUT tuple.Tuple, K comparable, V stateType
 	duration time.Duration,
 	slide time.Duration,
 ) *SlidingWindow[IN, OUT, K, V] {
-
 	// Duration should be positive
 	if duration <= 0 {
 		log.Fatalln("Duration should be positive")
@@ -115,6 +114,33 @@ func (sw *SlidingWindow[IN, OUT, K, V]) ProcessBatch(
 		log.Fatalln("Input to ProcessBatch() should be Batch[T]")
 	}
 
+	if sw.StateClient.IsCacheDisabled() {
+		for _, record := range batch.Records[0:batch.TotalNumRecords] {
+			key := sw.KeyAssigner.GetKey(record)
+			start := GetPaneStartTime(record.GetTimestamp(), sw.Slide)
+			currState := stateClient.FetchDirectWindowState[V](
+				sw.StateClient,
+				key,
+				start,
+				sw.StateID,
+			)
+			if !currState.HasValue() {
+				currState.CopyFrom(sw.Aggregator.NewFunc())
+				sw.Index.AddPane(key, start)
+			}
+
+			currState.CopyFrom(sw.Aggregator.AddFunc(currState, record))
+
+			stateClient.FlushDirectWindowState(
+				sw.StateClient,
+				key,
+				start,
+				sw.StateID,
+				currState,
+			)
+		}
+		return
+	}
 	// extract key fields & panes' timestamps from the batch
 	keys := make([]K, batch.TotalNumRecords)
 	paneStarts := make([]int64, batch.TotalNumRecords)
@@ -154,7 +180,6 @@ func (sw *SlidingWindow[IN, OUT, K, V]) ProcessBatch(
 func (sw *SlidingWindow[IN, OUT, K, V]) ProcessProgressedWatermark(
 	wm *buffer.Watermark,
 ) {
-
 	// Given progressed watermark, get the windows to be fired
 	// - windowsToFire: list of windows to be fired
 	// - panes: map of panes needed by the windows to be fired (window state is
@@ -227,7 +252,6 @@ func (sw *SlidingWindow[IN, OUT, K, V]) ProcessProgressedWatermark(
 func (sw *SlidingWindow[IN, OUT, K, V]) FetchMetadataForMigration(
 	affectedBuckets map[uint64]struct{},
 ) []byte {
-
 	keysExamined := make(map[K]uint64)
 	indexToBeTransferred := make(map[int64]map[K][]int64)
 
@@ -235,7 +259,6 @@ func (sw *SlidingWindow[IN, OUT, K, V]) FetchMetadataForMigration(
 	// sender and receiver at the same time
 	sw.metadataMigrateLock.Lock()
 	for startTime, windows := range sw.Index.Index {
-
 		for key, panes := range windows {
 			bucketId, ok := keysExamined[key]
 			if !ok {
@@ -278,7 +301,6 @@ func (sw *SlidingWindow[IN, OUT, K, V]) FetchMetadataForMigration(
 func (sw *SlidingWindow[IN, OUT, K, V]) InsertMigratedMetadata(
 	metadata []byte,
 ) {
-
 	var receivedIndex map[int64]map[K][]int64
 	if err := json.Unmarshal(metadata, &receivedIndex); err != nil {
 		log.Fatalln("Failed to deserialize sliding window metadata:", err)
@@ -289,7 +311,6 @@ func (sw *SlidingWindow[IN, OUT, K, V]) InsertMigratedMetadata(
 	sw.metadataMigrateLock.Lock()
 	for windowStartTime, windowsByStartTime := range receivedIndex {
 		for key, paneStartTimes := range windowsByStartTime {
-
 			// Add windows to the local index
 			sw.Index.Add(
 				key,
@@ -318,7 +339,6 @@ func (sw *SlidingWindow[IN, OUT, K, V]) OutputTupleType1() OUT {
 // SlidingWindowIndex is the index to track active windows and panes in the
 // windows
 type SlidingWindowIndex[K comparable] struct {
-
 	// Active windows organized by start time
 	// map[startTime]map[key] -> list of window panes
 	// - Each pane is a partial window with duration of a slide
@@ -360,7 +380,6 @@ func (w *SlidingWindowIndex[K]) ExistsWindow(key K, timestamp int64) bool {
 // in the state store), so we can safely append it all existing windows without
 // worrying about duplicates in the Pane slice.
 func (w *SlidingWindowIndex[K]) AddPane(key K, paneStartTime int64) {
-
 	// Add the pane to the Pane map
 	pane := NewPane(key, paneStartTime)
 
@@ -388,7 +407,6 @@ func (w *SlidingWindowIndex[K]) AddPane(key K, paneStartTime int64) {
 
 // Remove the window with corresponding key and timestamp from the index
 func (w *SlidingWindowIndex[K]) Remove(key K, timestamp int64) {
-
 	if windowsWithSameStartTime, ok := w.Index[timestamp]; ok {
 		delete(windowsWithSameStartTime, key)
 		if len(windowsWithSameStartTime) == 0 {
@@ -401,16 +419,13 @@ func (w *SlidingWindowIndex[K]) Remove(key K, timestamp int64) {
 func (w *SlidingWindowIndex[K]) GetWindowsToBeFired(
 	wm *buffer.Watermark,
 ) ([]WindowsToBeFired[K], map[Pane[K]]bool) {
-
 	windowsToBeFired := make([]WindowsToBeFired[K], 0)
 	panes := make(map[Pane[K]]bool, 0)
 
 	threshold := wm.Timestamp - w.Duration.Nanoseconds()
 	for windowStartTime, windows := range w.Index {
-
 		// Windows to be fired are the ones whose end time is <= current time
 		if windowStartTime <= threshold {
-
 			for key, paneSet := range windows {
 				for _, pane := range paneSet {
 					panes[pane] = true
@@ -483,7 +498,6 @@ func GetSlidingWindowStartTimes(
 	windowDuration time.Duration,
 	windowSlide time.Duration,
 ) []int64 {
-
 	if windowDuration%windowSlide != 0 {
 		log.Fatalln("Duration must be a multiple of slide")
 	}
