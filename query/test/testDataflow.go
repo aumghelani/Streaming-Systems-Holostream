@@ -2,20 +2,19 @@ package test
 
 import (
 	"time"
-	"math/rand"
+	//"math/rand"
 
-	"github.com/CS-551/HoloStream/api/collector"
 	"github.com/CS-551/HoloStream/api/dataflow"
-	"github.com/CS-551/HoloStream/api/tuple"
+	//"github.com/CS-551/HoloStream/api/tuple"
 	ta 	"github.com/CS-551/HoloStream/api/timestampAssigner"
 	rateLimiter "github.com/CS-551/HoloStream/query/rateLimiter"
-	source "github.com/CS-551/HoloStream/api/dataflow/source.go"
+	//source "github.com/CS-551/HoloStream/api/dataflow/source.go"
 
-	models "github.com/CS-551/HoloStream-Team-5/query/test/models"
-	"github.com/CS-551/HoloStream-Team-5/query/test/sourceFunc/testSource"
+	models "github.com/CS-551/HoloStream/query/test/models"
+	testSource "github.com/CS-551/HoloStream/query/test/sourceFunc"
 )
 
-func createTestDataflow(reuseLevel string, eventRate int) *dataflow.Dataflow  {
+func createTestDataflow(reuseLevel string, eventRate int, maxRecords int) *dataflow.Dataflow  {
 	df := dataflow.NewDataflow()
 	// rateLimiter setup
 	rates := []int{eventRate}	// could do 1000 events/sec to start?
@@ -25,7 +24,7 @@ func createTestDataflow(reuseLevel string, eventRate int) *dataflow.Dataflow  {
 	// source operator
 	sourceOperator := dataflow.NewSource[*models.TestRecord](
 		"testSourceOperator", 
-		testSource.TestSourceFunc(limiter, reuseLevel),
+		testSource.TestSourceFunc(limiter, reuseLevel, maxRecords),
 	)
 	// assign timestamp
 	tsAssigner := ta.NewTimestampAssigner(
@@ -37,12 +36,16 @@ func createTestDataflow(reuseLevel string, eventRate int) *dataflow.Dataflow  {
 	sourceOperator.SetParallelism(1)
 	dataflow.AddOperator(df, sourceOperator)
 
-	// add join operator 
+	// add stateful operator
+	
+
 
 	// sink operator
+	var numProcessedRecords = 0
 	sinkOperator := dataflow.NewSink(
 		"testSink",
 		func(t *models.TestRecord) {
+			numProcessedRecords ++
 		},
 	)
 	sinkOperator.SetParallelism(1)
@@ -53,3 +56,4 @@ func createTestDataflow(reuseLevel string, eventRate int) *dataflow.Dataflow  {
 
 	return df
 }
+
