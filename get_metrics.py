@@ -13,13 +13,18 @@ PROCESS_TIME = "Latency.ProcessTime"
 FLUSH_TIME = "Latency.FlushTime"
 
 # metric_db_path = "./data/metricDB/metricCollector.db"
-# metric_db_path = "./query/taxi/saved_metrics/metricCollector.db"
-metric_db_path = "./query/taxi/saved_metrics_csv/metricCollector.db"
+# # metric_db_path = "./query/taxi/saved_metrics/metricCollector.db"
+# metric_db_path = "./query/taxi/saved_metrics_csv/metricCollector.db"
 
-source_operator = "taxiSource"
-stateful_operator = "routeFrequency"
-sink_operator = "sink"
+# source_operator = "taxiSource"
+# stateful_operator = "routeFrequency"
+# sink_operator = "sink"
 
+# metric_db_path = "./query/test/saved_metrics_high_reuse/metricCollector.db"
+metric_db_path = "./query/saved_metrics_high_reuse/metricCollector.db"
+source_operator = "testSource"
+stateful_operator = "testKeyCount"
+sink_operator = "testSink"
 
 # Return 2 dicts: timestamps_by_worker, metric_values_by_worker
 # Each dict maps worker_id -> list of values
