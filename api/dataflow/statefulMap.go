@@ -67,7 +67,7 @@ func (sm *StatefulMapper[IN, OUT, K, V]) ProcessBatch(
 	workUnit buffer.WorkUnit,
 	subSupplierName string,
 ) {
-
+	sc := sm.StateClient
 	batch, ok := workUnit.(*buffer.Batch[IN])
 	if !ok {
 		log.Fatalln("Input to ProcessBatch() should be Batch[T]")
@@ -80,31 +80,54 @@ func (sm *StatefulMapper[IN, OUT, K, V]) ProcessBatch(
 	}
 
 	// Prefetch the batch state to memory before processing
-	sm.StateClient.FetchSimpleState(keys, []uint16{sm.StateID})
+	if !sc.IsCacheDisabled() {
+		sm.StateClient.FetchSimpleState(keys, []uint16{sm.StateID})
+	}
 
 	var curState V
 	var output OUT
 	for i, record := range batch.Records[0:batch.TotalNumRecords] {
 
-		// Get state for current record
-		curState, ok = sm.StateClient.GetSimpleState(sm.StateID, keys[i]).(V)
-		if !ok {
-			log.Fatalln("Fetched state failed for type assertion")
+		if !sc.IsCacheDisabled() {
+			// Get state for current record
+			curState, ok = sm.StateClient.GetSimpleState(sm.StateID, keys[i]).(V)
+			if !ok {
+				log.Fatalln("Fetched state failed for type assertion")
+			}
+
+			// Execute UDF to process the input record
+			output = sm.F(record, curState)
+
+			// Store the timestamp of the input record - this is used to assign
+			// timestamp for the output record in Emit()
+			sm.Collector.SetCurrentTimestamp(record.GetTimestamp())
+
+			// Call collector to push the output record to the downstream
+			sm.Collector.Emit(output)
+		} else {
+			// Direct fetch the state from the backend
+			curState = stateClient.FetchDirectSimpleState[V](sc, keys[i], sm.StateID)
+
+			// Execute UDF to process the input record
+			output = sm.F(record, curState)
+
+			// Store the timestamp of the input record - this is used to assign
+			// timestamp for the output record in Emit()
+			sm.Collector.SetCurrentTimestamp(record.GetTimestamp())
+
+			// Call collector to push the output record to the downstream
+			sm.Collector.Emit(output)
+
+			// Flush the single state update
+			stateClient.FlushDirectSimpleState(sc, keys[i], sm.StateID, curState)
+
 		}
-
-		// Execute UDF to process the input record
-		output = sm.F(record, curState)
-
-		// Store the timestamp of the input record - this is used to assign
-		// timestamp for the output record in Emit()
-		sm.Collector.SetCurrentTimestamp(record.GetTimestamp())
-
-		// Call collector to push the output record to the downstream
-		sm.Collector.Emit(output)
 	}
 
 	// Flush local cache to StateService
-	sm.StateClient.FlushSimpleState()
+	if !sc.IsCacheDisabled() {
+		sm.StateClient.FlushSimpleState()
+	}
 }
 
 // Validate input type at compile time

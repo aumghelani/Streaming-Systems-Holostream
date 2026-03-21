@@ -145,6 +145,7 @@ func (w *CustomWindowJoin[OUT, IN1, IN2, K, V1, V2]) ProcessProgressedWatermark(
 	wm *buffer.Watermark,
 ) {
 
+	sc := w.StateClient
 	// Get all timers that are expired. Keys and timestamps are in order of
 	// timestamp from low to high
 	keys, timestamps := w.Timer.getExpiredTimers(wm)
@@ -153,32 +154,51 @@ func (w *CustomWindowJoin[OUT, IN1, IN2, K, V1, V2]) ProcessProgressedWatermark(
 	}
 
 	// Fetch all related states from the state service
-	w.StateClient.FetchSimpleState(keys, []uint16{w.StateID1, w.StateID2})
+	if !sc.IsCacheDisabled() {
+		w.StateClient.FetchSimpleState(keys, []uint16{w.StateID1, w.StateID2})
+	}
 
 	// Execute OnTimer() for each expired timer in order of timestamp
 	var state1 V1
 	var state2 V2
 	var ok bool
 	for i, key := range keys {
+		if !sc.IsCacheDisabled() {
 
-		state1, ok = w.StateClient.GetSimpleState(w.StateID1, key).(V1)
-		if !ok {
-			log.Fatalln("Fetched state1 failed for type assertion")
+			state1, ok = w.StateClient.GetSimpleState(w.StateID1, key).(V1)
+			if !ok {
+				log.Fatalln("Fetched state1 failed for type assertion")
+			}
+
+			state2, ok = w.StateClient.GetSimpleState(w.StateID2, key).(V2)
+			if !ok {
+				log.Fatalln("Fetched state2 failed for type assertion")
+			}
+
+			// Set timestamp for the output record as the timer timestamp
+			w.Collector.SetCurrentTimestamp(timestamps[i])
+
+			// Call user-defined OnTimer() function
+			w.OnTimer(timestamps[i], state1, state2, w.Collector)
+
+			// Remove the timer from active timers after execution
+			w.Timer.remove(key, timestamps[i])
+		} else {
+			state1 = stateClient.FetchDirectSimpleState[V1](sc, key, w.StateID1)
+			state2 = stateClient.FetchDirectSimpleState[V2](sc, key, w.StateID2)
+
+			// Set timestamp for the output record as the timer timestamp
+			w.Collector.SetCurrentTimestamp(timestamps[i])
+
+			// Call user-defined OnTimer() function
+			w.OnTimer(timestamps[i], state1, state2, w.Collector)
+
+			// Remove the timer from active timers after execution
+			w.Timer.remove(key, timestamps[i])
+
+			stateClient.FlushDirectSimpleState(sc, key, w.StateID1, state1)
+			stateClient.FlushDirectSimpleState(sc, key, w.StateID2, state2)
 		}
-
-		state2, ok = w.StateClient.GetSimpleState(w.StateID2, key).(V2)
-		if !ok {
-			log.Fatalln("Fetched state2 failed for type assertion")
-		}
-
-		// Set timestamp for the output record as the timer timestamp
-		w.Collector.SetCurrentTimestamp(timestamps[i])
-
-		// Call user-defined OnTimer() function
-		w.OnTimer(timestamps[i], state1, state2, w.Collector)
-
-		// Remove the timer from active timers after execution
-		w.Timer.remove(key, timestamps[i])
 	}
 
 	// Flush the related states if there are any updates (update or delete)
@@ -358,7 +378,7 @@ func (t *Timer[K]) getExpiredTimers(curTime *buffer.Watermark) ([]K, []int64) {
 func processBatchCustomWindowJoin[IN tuple.Tuple, K comparable, V1 stateType.StateType, V2 stateType.StateType](
 	workUnit buffer.WorkUnit,
 	keyAssigner *ka.KeyAssigner[IN, K],
-	stateClient *stateClient.StateClient[K],
+	sc *stateClient.StateClient[K],
 	stateID1 uint16,
 	stateID2 uint16,
 	f func(IN, V1, V2, TimerService, collector.Collector),
@@ -378,32 +398,54 @@ func processBatchCustomWindowJoin[IN tuple.Tuple, K comparable, V1 stateType.Sta
 	}
 
 	// Prefetch the batch state to memory before processing
-	stateClient.FetchSimpleState(keys, []uint16{stateID1, stateID2})
+	if !sc.IsCacheDisabled() {
+		sc.FetchSimpleState(keys, []uint16{stateID1, stateID2})
+	}
 
 	var state1 V1
 	var state2 V2
 	for i, record := range batch.Records[0:batch.TotalNumRecords] {
 
-		// Get state for current record
-		state1, ok = stateClient.GetSimpleState(stateID1, keys[i]).(V1)
-		if !ok {
-			log.Fatalln("Fetched state1 failed for type assertion")
+		if !sc.IsCacheDisabled() {
+
+			// Get state for current record
+			state1, ok = sc.GetSimpleState(stateID1, keys[i]).(V1)
+			if !ok {
+				log.Fatalln("Fetched state1 failed for type assertion")
+			}
+			state2, ok = sc.GetSimpleState(stateID2, keys[i]).(V2)
+			if !ok {
+				log.Fatalln("Fetched state2 failed for type assertion")
+			}
+
+			// Set timestamp for the output record as the input record timestamp
+			collector.SetCurrentTimestamp(record.GetTimestamp())
+
+			// Set current working key in Timer
+			timer.setCurrentKey(keys[i])
+
+			// Call user-defined function
+			f(record, state1, state2, timer, collector)
+		} else {
+			state1 = stateClient.FetchDirectSimpleState[V1](sc, keys[i], stateID1)
+			state2 = stateClient.FetchDirectSimpleState[V2](sc, keys[i], stateID2)
+
+			// Set timestamp for the output record as the input record timestamp
+			collector.SetCurrentTimestamp(record.GetTimestamp())
+
+			// Set current working key in Timer
+			timer.setCurrentKey(keys[i])
+
+			// Call user-defined function
+			f(record, state1, state2, timer, collector)
+
+			stateClient.FlushDirectSimpleState(sc, keys[i], stateID1, state1)
+			stateClient.FlushDirectSimpleState(sc, keys[i], stateID2, state2)
 		}
-		state2, ok = stateClient.GetSimpleState(stateID2, keys[i]).(V2)
-		if !ok {
-			log.Fatalln("Fetched state2 failed for type assertion")
-		}
-
-		// Set timestamp for the output record as the input record timestamp
-		collector.SetCurrentTimestamp(record.GetTimestamp())
-
-		// Set current working key in Timer
-		timer.setCurrentKey(keys[i])
-
-		// Call user-defined function
-		f(record, state1, state2, timer, collector)
 	}
 
 	// Flush the related states if there are any updates (update or delete)
-	stateClient.FlushSimpleState()
+	if !sc.IsCacheDisabled() {
+		sc.FlushSimpleState()
+	}
 }

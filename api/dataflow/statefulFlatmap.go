@@ -68,7 +68,7 @@ func (sfm *StatefulFlatmap[IN, OUT, K, V]) ProcessBatch(
 	workUnit buffer.WorkUnit,
 	subSupplierName string,
 ) {
-
+	sc := sfm.StateClient
 	batch, ok := workUnit.(*buffer.Batch[IN])
 	if !ok {
 		log.Fatalln("Input to ProcessBatch() should be Batch[T]")
@@ -81,27 +81,45 @@ func (sfm *StatefulFlatmap[IN, OUT, K, V]) ProcessBatch(
 	}
 
 	// Prefetch the batch state to memory before processing
-	sfm.StateClient.FetchSimpleState(keys, []uint16{sfm.StateID})
+	if !sc.IsCacheDisabled() {
+		sfm.StateClient.FetchSimpleState(keys, []uint16{sfm.StateID})
+	}
 
 	var curState V
 	for i, record := range batch.Records[0:batch.TotalNumRecords] {
 
-		// Get state for current record
-		curState, ok = sfm.StateClient.GetSimpleState(sfm.StateID, keys[i]).(V)
-		if !ok {
-			log.Fatalln("Fetched state failed for type assertion")
+		if !sc.IsCacheDisabled() {
+			// Get state for current record
+			curState, ok = sfm.StateClient.GetSimpleState(sfm.StateID, keys[i]).(V)
+			if !ok {
+				log.Fatalln("Fetched state failed for type assertion")
+			}
+
+			// Store the timestamp of the input record - this is used to assign
+			// timestamp for the output record in Emit()
+			sfm.Collector.SetCurrentTimestamp(record.GetTimestamp())
+
+			// Execute UDF to process the input record
+			sfm.F(record, curState, sfm.Collector)
+		} else {
+			// Fetch the state directly from backend
+			curState = stateClient.FetchDirectSimpleState[V](sc, keys[i], sfm.StateID)
+
+			// Store the timestamp of the input record - this is used to assign
+			// timestamp for the output record in Emit()
+			sfm.Collector.SetCurrentTimestamp(record.GetTimestamp())
+
+			// Execute UDF to process the input record
+			sfm.F(record, curState, sfm.Collector)
+
+			stateClient.FlushDirectSimpleState(sc, keys[i], sfm.StateID, curState)
 		}
-
-		// Store the timestamp of the input record - this is used to assign
-		// timestamp for the output record in Emit()
-		sfm.Collector.SetCurrentTimestamp(record.GetTimestamp())
-
-		// Execute UDF to process the input record
-		sfm.F(record, curState, sfm.Collector)
 	}
 
 	// Flush local cache to state store
-	sfm.StateClient.FlushSimpleState()
+	if !sc.IsCacheDisabled() {
+		sfm.StateClient.FlushSimpleState()
+	}
 }
 
 // Validate input type at compile time
