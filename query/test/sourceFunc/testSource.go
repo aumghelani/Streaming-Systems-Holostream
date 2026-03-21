@@ -5,9 +5,9 @@ import (
 	"math/rand"
 
 	"github.com/CS-551/HoloStream/api/collector"
-	"github.com/CS-551/HoloStream/api/dataflow"
-	"github.com/CS-551/HoloStream/api/tuple"
-	testRecord "github.com/CS-551/HoloStream-Team-5/tree/cache-disabling/query/test/models"
+	//"github.com/CS-551/HoloStream/api/dataflow"
+	//"github.com/CS-551/HoloStream/api/tuple"
+	models "github.com/CS-551/HoloStream/query/test/models"
 	rateLimiter "github.com/CS-551/HoloStream/query/rateLimiter"
 )
 
@@ -16,14 +16,16 @@ import (
 func TestSourceFunc(
 	rateLimiter *rateLimiter.RateLimiter,
 	reuseLevel string, // defining two modes for runnign experiments: high vs low reuseLevel
+	maxRecords int,
 )	func(collector.Collector) {
 	return func(co collector.Collector) {
 		var uniqueKeyNum int64 = 0
-		for {
+		var recordsEmitted = 0 
+		for recordsEmitted < maxRecords {
 			startTime := time.Now()	// get start time
 			eventRate := rateLimiter.GetRateLimit() // rate limit set in dataflow
 			currentEvent:= 0
-			for currentEvent < eventRate {
+			for currentEvent < eventRate && recordsEmitted < maxRecords {
 				var key int64
 				if reuseLevel == "high"{
 					key = int64(rand.Intn(20)) // pre-specify number of unique keys for high reuse setting
@@ -39,9 +41,10 @@ func TestSourceFunc(
 				}
 				co.Emit(record)
 				currentEvent++
+				recordsEmitted++
 			}
 			// to enforce rate limiter (defined in events/sec), sleep for the rest of the second after # events emitted
-			timeElapsed := time.Now().sub(startTime)
+			timeElapsed := time.Since(startTime)
 			if timeElapsed < time.Second {
 				time.Sleep(time.Second - timeElapsed)
 			}
@@ -50,7 +53,32 @@ func TestSourceFunc(
 	}
 }
 
+// copied AssignTimestampAndWatermark from source api
 /*
+// Assign timestamp and watermark generation related parameters
+// We only have periodic watermark generator for now
+func (source *Source[OUT]) AssignTimestampAndWatermark(
+	tsAssigner *ta.TimestampAssigner[OUT],
+	watermarkInterval time.Duration,
+	maxAllowedDelay time.Duration,
+) {
+
+	if tsAssigner == nil {
+		log.Fatalf("TimestampAssigner is nil")
+	}
+
+	periodicGenerator := watermark.NewPeriodicWatermarkGenerator(
+		watermarkInterval,
+		maxAllowedDelay,
+	)
+
+	source.Collector.SetTsAssignerAndWatermarkGenerator(
+		tsAssigner,
+		periodicGenerator,
+	)
+}
+
+
 func TestSource(
 	numRecords int,
 	numUniqueKeys int64,
