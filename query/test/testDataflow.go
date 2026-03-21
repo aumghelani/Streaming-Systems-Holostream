@@ -6,10 +6,12 @@ import (
 
 	"github.com/CS-551/HoloStream/api/dataflow"
 	"github.com/CS-551/HoloStream/api/stateClient/stateType"
+
 	//"github.com/CS-551/HoloStream/api/tuple"
 	ta "github.com/CS-551/HoloStream/api/timestampAssigner"
-	rateLimiter "github.com/CS-551/HoloStream/query/rateLimiter"
 	"github.com/CS-551/HoloStream/api/tuple"
+	rateLimiter "github.com/CS-551/HoloStream/query/rateLimiter"
+
 	//source "github.com/CS-551/HoloStream/api/dataflow/source.go"
 
 	ka "github.com/CS-551/HoloStream/api/keyAssigner"
@@ -17,16 +19,16 @@ import (
 	testSource "github.com/CS-551/HoloStream/query/test/sourceFunc"
 )
 
-func CreateTestDataflow(reuseLevel string, eventRate int, maxRecords int) *dataflow.Dataflow  {
+func CreateTestDataflow(reuseLevel string, eventRate int, maxRecords int) *dataflow.Dataflow {
 	df := dataflow.NewDataflow()
 	// rateLimiter setup
-	rates := []int{eventRate}	// could do 1000 events/sec to start?
-	intervals := []int{}		// constant input rate (no change inteval) if it's possible to define it this way?
+	rates := []int{eventRate}  // could do 1000 events/sec to start?
+	intervals := []int{999999} // constant input rate (no change inteval) if it's possible to define it this way?
 	limiter := rateLimiter.NewRateLimiter(rates, intervals)
 
 	// source operator
 	sourceOperator := dataflow.NewSource[*models.TestRecord](
-		"testSourceOperator", 
+		"testSourceOperator",
 		testSource.TestSourceFunc(limiter, reuseLevel, maxRecords),
 	)
 	// assign timestamp
@@ -40,22 +42,22 @@ func CreateTestDataflow(reuseLevel string, eventRate int, maxRecords int) *dataf
 	dataflow.AddOperator(df, sourceOperator)
 
 	// add stateful operator: currently using statefulMap.go
-	keyGetter := func(rec *models.TestRecord) int{
+	keyGetter := func(rec *models.TestRecord) int {
 		return int(rec.V1)
 	}
 	keyAssigner := ka.NewKeyAssigner(keyGetter)
 
 	mapperFunc := func(record *models.TestRecord, state *stateType.ValueState[*tuple.Tuple1[int]]) *models.TestRecord {
-		tup, ok := state.Get()	// get value inside tuple from state
+		tup, ok := state.Get() // get value inside tuple from state
 		var stateVal int
-		if ok && tup != nil{
+		if ok && tup != nil {
 			stateVal = tup.V1
 		}
-		record.V2 = record.V2 + int64(stateVal)		// add state value to record value (sort of dummy math but using state
-		state.Set(tuple.NewTuple1((int(record.V2))))	// write new state
+		record.V2 = record.V2 + int64(stateVal)      // add state value to record value (sort of dummy math but using state)
+		state.Set(tuple.NewTuple1((int(record.V2)))) // write new state
 		return record
 	}
-	mapperOperator := dataflow.NewStatefulMapper[*models.TestRecord, *models.TestRecord, int, *stateType.ValueState[*tuple.Tuple1[int]]] (
+	mapperOperator := dataflow.NewStatefulMapper[*models.TestRecord, *models.TestRecord, int, *stateType.ValueState[*tuple.Tuple1[int]]](
 		"testStatefulMapper",
 		keyAssigner,
 		mapperFunc,
@@ -68,7 +70,7 @@ func CreateTestDataflow(reuseLevel string, eventRate int, maxRecords int) *dataf
 	sinkOperator := dataflow.NewSink(
 		"testSink",
 		func(t *models.TestRecord) {
-			numProcessedRecords ++
+			numProcessedRecords++
 		},
 	)
 	sinkOperator.SetParallelism(1)
@@ -79,4 +81,3 @@ func CreateTestDataflow(reuseLevel string, eventRate int, maxRecords int) *dataf
 
 	return df
 }
-
