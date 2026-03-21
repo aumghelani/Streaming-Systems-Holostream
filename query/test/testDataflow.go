@@ -5,16 +5,19 @@ import (
 	//"math/rand"
 
 	"github.com/CS-551/HoloStream/api/dataflow"
+	"github.com/CS-551/HoloStream/api/stateClient/stateType"
 	//"github.com/CS-551/HoloStream/api/tuple"
-	ta 	"github.com/CS-551/HoloStream/api/timestampAssigner"
+	ta "github.com/CS-551/HoloStream/api/timestampAssigner"
 	rateLimiter "github.com/CS-551/HoloStream/query/rateLimiter"
+	"github.com/CS-551/HoloStream/api/tuple"
 	//source "github.com/CS-551/HoloStream/api/dataflow/source.go"
 
+	ka "github.com/CS-551/HoloStream/api/keyAssigner"
 	models "github.com/CS-551/HoloStream/query/test/models"
 	testSource "github.com/CS-551/HoloStream/query/test/sourceFunc"
 )
 
-func createTestDataflow(reuseLevel string, eventRate int, maxRecords int) *dataflow.Dataflow  {
+func CreateTestDataflow(reuseLevel string, eventRate int, maxRecords int) *dataflow.Dataflow  {
 	df := dataflow.NewDataflow()
 	// rateLimiter setup
 	rates := []int{eventRate}	// could do 1000 events/sec to start?
@@ -36,9 +39,29 @@ func createTestDataflow(reuseLevel string, eventRate int, maxRecords int) *dataf
 	sourceOperator.SetParallelism(1)
 	dataflow.AddOperator(df, sourceOperator)
 
-	// add stateful operator
-	
+	// add stateful operator: currently using statefulMap.go
+	keyGetter := func(rec *models.TestRecord) int{
+		return int(rec.V1)
+	}
+	keyAssigner := ka.NewKeyAssigner(keyGetter)
 
+	mapperFunc := func(record *models.TestRecord, state *stateType.ValueState[*tuple.Tuple1[int]]) *models.TestRecord {
+		tup, ok := state.Get()	// get value inside tuple from state
+		var stateVal int
+		if ok && tup != nil{
+			stateVal = tup.V1
+		}
+		record.V2 = record.V2 + int64(stateVal)		// add state value to record value (sort of dummy math but using state
+		state.Set(tuple.NewTuple1((int(record.V2))))	// write new state
+		return record
+	}
+	mapperOperator := dataflow.NewStatefulMapper[*models.TestRecord, *models.TestRecord, int, *stateType.ValueState[*tuple.Tuple1[int]]] (
+		"testStatefulMapper",
+		keyAssigner,
+		mapperFunc,
+	)
+	mapperOperator.SetParallelism(1)
+	dataflow.AddOperator(df, mapperOperator)
 
 	// sink operator
 	var numProcessedRecords = 0
@@ -51,8 +74,8 @@ func createTestDataflow(reuseLevel string, eventRate int, maxRecords int) *dataf
 	sinkOperator.SetParallelism(1)
 	dataflow.AddOperator(df, sinkOperator)
 
-	//dataflow.Add1To1Stream(df, sourceOperator, join op)
-	//dataflow.Add1To1Stream(df, join op, sinkOperator)
+	dataflow.Add1To1Stream(df, sourceOperator, mapperOperator)
+	dataflow.Add1To1Stream(df, mapperOperator, sinkOperator)
 
 	return df
 }
