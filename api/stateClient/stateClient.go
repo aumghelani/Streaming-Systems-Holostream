@@ -34,7 +34,6 @@ const (
 )
 
 type StateClient[K comparable] struct {
-
 	// Copy of current operator ID
 	operatorID uint16
 
@@ -47,10 +46,15 @@ type StateClient[K comparable] struct {
 	// Simple state client or Window state client
 	stateClientType StateClientType
 
+	// Whether the batch-oriented state cache is disabled via config.
+	disableStateCache bool
+
 	// Key hash function used to calculate the bucket idx given the key.
 	keyHashFunc hash.HashFunc
 	// Total number of buckets
 	numBuckets int64
+	// Whether append-only updates can be flushed incrementally.
+	allowIncrementalSerialization bool
 
 	// Codec for key
 	keyEncoder network.EncodeFunc
@@ -99,7 +103,6 @@ func NewStateClient[K comparable](
 func RegisterState[T stateType.StateType, K comparable](
 	sc *StateClient[K],
 ) uint16 {
-
 	curStateID := sc.curStateIdCounter
 	sc.curStateIdCounter++
 
@@ -126,6 +129,7 @@ func (sc *StateClient[K]) Setup(
 ) {
 	sc.operatorID = operatorID
 	sc.stateService = stateService
+	sc.disableStateCache = config.DisableStateCache
 	sc.keyHashFunc = hash.GetKeyHashFunc(config)
 	sc.numBuckets = config.NumBuckets
 
@@ -145,19 +149,154 @@ func (sc *StateClient[K]) Setup(
 	// Disable incremental serialization at flush for TiKV since it does not
 	// support merge operation. Currently missing merge support for memory state
 	// backend - disable incremental serialization for memory too.
-	allowIncrementalSerialization := true
-	if config.StateBackendType == "tikv" ||
-		config.StateBackendType == "memory" {
-		allowIncrementalSerialization = false
-	}
+	sc.allowIncrementalSerialization = config.StateBackendType != "tikv" &&
+		config.StateBackendType != "memory"
+
 	for _, cache := range sc.cache {
-		cache.Setup(allowIncrementalSerialization)
+		cache.Setup(sc.allowIncrementalSerialization)
 	}
+}
+
+// IsCacheDisabled returns cached disabled flag
+func (sc *StateClient[K]) IsCacheDisabled() bool {
+	return sc.disableStateCache
 }
 
 /******************************************************************************
 						StateClient APIs for Simple State
 ******************************************************************************/
+
+// FetchSingleSimpleState is a thin wrapper around FetchSimpleState to fetch a
+// single record
+func (sc *StateClient[K]) FetchSingleSimpleState(
+	key K,
+	stateIDs []uint16,
+) int {
+	return sc.FetchSimpleState([]K{key}, stateIDs)
+}
+
+// FetchDirectSimpleState bypasses StateClient cache and reads one state value
+// directly from StateService.
+func FetchDirectSimpleState[T stateType.StateType, K comparable](
+	sc *StateClient[K],
+	key K,
+	stateID uint16,
+) T {
+	if sc.stateClientType == WindowStateClient {
+		log.Fatalln("For window state client, use FetchDirectWindowState()")
+	}
+
+	sc.validateStateIDs([]uint16{stateID})
+
+	serializedKey, _ := sc.encodeSimpleKey(key, stateID)
+	serializedValue := sc.stateService.GetOne(serializedKey)
+
+	var stateVal T
+	stateVal = stateVal.New().(T)
+	if len(serializedValue) > 0 {
+		stateVal.Deserialize(stateVal.GetTupleDecoder(), serializedValue)
+	}
+
+	return stateVal
+}
+
+// FlushDirectSimpleState bypasses StateClient cache and writes one state value
+// directly to StateService.
+func FlushDirectSimpleState[T stateType.StateType, K comparable](
+	sc *StateClient[K],
+	key K,
+	stateID uint16,
+	stateVal T,
+) {
+	if sc.stateClientType == WindowStateClient {
+		log.Fatalln("For window state client, use FlushDirectWindowState()")
+	}
+
+	sc.validateStateIDs([]uint16{stateID})
+
+	serializedKey, _ := sc.encodeSimpleKey(key, stateID)
+
+	if !stateVal.HasValue() {
+		return
+	}
+	if stateVal.IsDeleted() {
+		sc.stateService.DeleteOne(serializedKey)
+		return
+	}
+	if stateVal.IsUpdated() ||
+		(!sc.allowIncrementalSerialization && stateVal.IsAppended()) {
+		serializedValue := stateVal.Serialize(
+			stateVal.GetTupleSizer(),
+			stateVal.GetTupleEncoder(),
+		)
+		sc.stateService.SetOne(serializedKey, serializedValue)
+		return
+	}
+	if stateVal.IsAppended() {
+		serializedValue := stateVal.SerializeInc(
+			stateVal.GetTupleSizer(),
+			stateVal.GetTupleEncoder(),
+		)
+		sc.stateService.MergeOne(serializedKey, serializedValue)
+	}
+}
+
+// FetchDirectWindowState bypasses StateClient cache and reads one window state
+// value directly from StateService.
+func FetchDirectWindowState[T stateType.StateType, K comparable](sc *StateClient[K], key K, windowStartTime int64, stateID uint16) T {
+	if sc.stateClientType == SimpleStateClient {
+		log.Fatalln("For simple state client, use FetchDirectSimpleState()")
+	}
+
+	sc.validateStateIDs([]uint16{stateID})
+
+	// Encode key with window start time
+	serializedKey, _ := sc.encodeWindowKey(key, windowStartTime, stateID)
+	// Read directly from Pebble
+	serializedValue := sc.stateService.GetOne(serializedKey)
+
+	// Deserialize into a temp state object
+	var stateVal T
+	stateVal = stateVal.New().(T)
+	if len(serializedValue) > 0 {
+		stateVal.Deserialize(stateVal.GetTupleDecoder(), serializedValue)
+	}
+
+	return stateVal
+}
+
+// FlushDirectWindowState bypasses StateClient cache and writes one window state
+// value directly to StateService.
+func FlushDirectWindowState[T stateType.StateType, K comparable](sc *StateClient[K], key K, windowStartTime int64, stateID uint16, stateVal T) {
+	if sc.stateClientType == SimpleStateClient {
+		log.Fatalln("For simple state client, use FlushDirectSimpleState()")
+	}
+
+	sc.validateStateIDs([]uint16{stateID})
+
+	// Encode key with window start time
+	serializedKey, _ := sc.encodeWindowKey(key, windowStartTime, stateID)
+
+	if !stateVal.HasValue() {
+		return
+	}
+
+	if stateVal.IsDeleted() {
+		sc.stateService.DeleteOne(serializedKey)
+		return
+	}
+
+	if stateVal.IsUpdated() || (!sc.allowIncrementalSerialization && stateVal.IsAppended()) {
+		serializedValue := stateVal.Serialize(stateVal.GetTupleSizer(), stateVal.GetTupleEncoder())
+		sc.stateService.SetOne(serializedKey, serializedValue)
+		return
+	}
+
+	if stateVal.IsAppended() {
+		serializedValue := stateVal.SerializeInc(stateVal.GetTupleSizer(), stateVal.GetTupleEncoder())
+		sc.stateService.MergeOne(serializedKey, serializedValue)
+	}
+}
 
 // Fetch simple state from StateService to memory cache for specified state IDs
 // 1. Serialize requested keys
@@ -168,7 +307,6 @@ func (sc *StateClient[K]) Setup(
 // counted multiple times. If key not found in state service, it is counted as
 // fetched as well since it is set to empty state in cache.
 func (sc *StateClient[K]) FetchSimpleState(keys []K, stateIDs []uint16) int {
-
 	if sc.stateClientType == WindowStateClient {
 		log.Fatalln("For window state client, use FetchWindowState()")
 	}
@@ -241,7 +379,6 @@ func (sc *StateClient[K]) FetchSimpleState(keys []K, stateIDs []uint16) int {
 // since serializedKeys and dedupedKeys are dependent on Fetch. Return the
 // number of flushed keys: (i) overwrite, (ii) merge, and (iii) delete.
 func (sc *StateClient[K]) FlushSimpleState() (int, int, int) {
-
 	if sc.stateClientType == WindowStateClient {
 		log.Fatalln("For window state client, use FlushWindowState()")
 	}
@@ -333,7 +470,6 @@ func (sc *StateClient[K]) FlushSimpleState() (int, int, int) {
 
 // Get the state from the local cache
 func (sc *StateClient[K]) GetSimpleState(stateID uint16, key K) any {
-
 	stateCache, ok := sc.cache[stateID]
 	if !ok {
 		log.Fatalf("state ID %d not registered in state client", stateID)
@@ -352,6 +488,16 @@ func (sc *StateClient[K]) GetSimpleState(stateID uint16, key K) any {
 						StateClient APIs for Window State
 ******************************************************************************/
 
+// FetchSingleWindowState is a thin wrapper around FetchWindowState to fetch for
+// a single key
+func (sc *StateClient[K]) FetchSingleWindowState(
+	key K,
+	timestamp int64,
+	stateIDs []uint16,
+) int {
+	return sc.FetchWindowState([]K{key}, []int64{timestamp}, stateIDs)
+}
+
 // Fetch window state from StateService to memory cache for specified state IDs
 // 1. Serialize requested keys
 // 2. Request StateSerive
@@ -366,7 +512,6 @@ func (sc *StateClient[K]) FetchWindowState(
 	timestamps []int64,
 	stateIDs []uint16,
 ) int {
-
 	if sc.stateClientType == SimpleStateClient {
 		log.Fatalln("For Simple state client, use FetchSimpleState()")
 	}
@@ -465,7 +610,6 @@ func (sc *StateClient[K]) FetchWindowState(
 // dependent on Fetch. Return the number of flushed keys: (i) overwrite, (ii)
 // merge, and (iii) delete.
 func (sc *StateClient[K]) FlushWindowState() (int, int, int) {
-
 	if sc.stateClientType == SimpleStateClient {
 		log.Fatalln("For Simple state client, use FlushSimpleState()")
 	}
@@ -562,7 +706,6 @@ func (sc *StateClient[K]) GetWindowState(
 	key K,
 	timestamp int64,
 ) any {
-
 	stateCache, ok := sc.cache[stateID]
 	if !ok {
 		log.Fatalf("state ID %d not registered in state client", stateID)
@@ -581,7 +724,6 @@ func (sc *StateClient[K]) GetWindowState(
 // DeleteAllAndFlush() must be called after Fetch. We kept the serialized
 // formatted keys from Fetch to avoid duplicate serialization
 func (sc *StateClient[K]) DeleteAllAndFlush() {
-
 	allBucketIDsToDelete := make(map[uint16][]int64)
 	for stateID := range sc.serializedKeys {
 		allBucketIDsToDelete[stateID] = sc.bucketIDs
@@ -596,7 +738,6 @@ func (sc *StateClient[K]) DeleteAllAndFlush() {
 func (sc *StateClient[K]) DeleteManyAndFlush(
 	pairs map[KeyAndStartTime[K]]struct{},
 ) {
-
 	// Identify the affected serialized keys and their corresponding bucket IDs
 	allSerializedKeysToDelete := make(map[uint16][][]byte)
 	allBucketIDsToDelete := make(map[uint16][]int64)
@@ -640,7 +781,6 @@ func (sc *StateClient[K]) DeleteManyAndFlush(
 
 // Calculate the bucket ID given the key
 func (sc *StateClient[K]) GetBucketIdx(key K) uint64 {
-
 	ptrToKey := unsafe.Pointer(&key)
 	serializedKey := make([]byte, sc.keySizer(ptrToKey))
 	sc.keyEncoder(ptrToKey, serializedKey)
