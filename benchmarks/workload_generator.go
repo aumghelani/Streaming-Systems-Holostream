@@ -4,6 +4,8 @@ package benchmarks
 import (
 	"fmt"
 	"math/rand"
+	"os"
+	"strconv"
 
 	"github.com/CS-551/HoloStream/api/tuple"
 )
@@ -28,12 +30,20 @@ type WorkloadConfig struct {
 }
 
 // DefaultWorkloadConfig returns a reasonable starting configuration.
+// BatchSize can be overridden at runtime via the BENCH_BATCH_SIZE environment variable.
 func DefaultWorkloadConfig() WorkloadConfig {
+	batchSize := 1000
+	if envVal := os.Getenv("BENCH_BATCH_SIZE"); envVal != "" {
+		if parsed, err := strconv.Atoi(envVal); err == nil && parsed > 0 {
+			batchSize = parsed
+		}
+	}
+
 	return WorkloadConfig{
 		TotalKeys:      10000,
 		HotKeyFraction: 0.1,
 		HotKeyRatio:    0.9,
-		BatchSize:      1000,
+		BatchSize:      batchSize,
 		NumBatches:     100,
 		Distribution:   HotColdDist,
 		ComputeMode:    "low",
