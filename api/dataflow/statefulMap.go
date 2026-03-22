@@ -21,6 +21,9 @@ type StatefulMapper[IN, OUT tuple.Tuple, K comparable, V stateType.StateType] st
 
 	// UDF that takes 1 input record and output 1 output record with state api
 	F func(IN, V) OUT
+
+	// When true, skip state fetch in cache disabled branch
+	WriteOnly bool
 }
 
 // Type validation at compile time
@@ -113,10 +116,17 @@ func (sm *StatefulMapper[IN, OUT, K, V]) ProcessBatch(
 			// Call collector to push the output record to the downstream
 			sm.Collector.Emit(output)
 		} else {
-			fetchStart := time.Now()
-			// Direct fetch the state from the backend
-			curState = stateClient.FetchDirectSimpleState[V](sc, keys[i], sm.StateID)
-			fetchDur += time.Since(fetchStart)
+			var curState V
+			if sm.WriteOnly {
+				// Skip PebbleDB read, operator only writes state
+				curState = curState.New().(V)
+			} else {
+				fetchStart := time.Now()
+				// Direct fetch the state from the backend
+				curState = stateClient.FetchDirectSimpleState[V](sc, keys[i], sm.StateID)
+				fetchDur += time.Since(fetchStart)
+
+			}
 
 			processStart := time.Now()
 			// Execute UDF to process the input record
