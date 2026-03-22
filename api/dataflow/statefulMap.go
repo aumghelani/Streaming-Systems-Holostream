@@ -2,6 +2,7 @@ package dataflow
 
 import (
 	"log"
+	"time"
 
 	"github.com/CS-551/HoloStream/api/collector"
 	ka "github.com/CS-551/HoloStream/api/keyAssigner"
@@ -67,11 +68,14 @@ func (sm *StatefulMapper[IN, OUT, K, V]) ProcessBatch(
 	workUnit buffer.WorkUnit,
 	subSupplierName string,
 ) {
+
 	sc := sm.StateClient
 	batch, ok := workUnit.(*buffer.Batch[IN])
 	if !ok {
 		log.Fatalln("Input to ProcessBatch() should be Batch[T]")
 	}
+	batchStart := time.Now()
+	var fetchDur, processDur, flushDur time.Duration
 
 	// Extract all key fields from the batch
 	keys := make([]K, batch.TotalNumRecords)
@@ -81,7 +85,9 @@ func (sm *StatefulMapper[IN, OUT, K, V]) ProcessBatch(
 
 	// Prefetch the batch state to memory before processing
 	if !sc.IsCacheDisabled() {
+		fetchStart := time.Now()
 		sm.StateClient.FetchSimpleState(keys, []uint16{sm.StateID})
+		fetchDur += time.Since(fetchStart)
 	}
 
 	var curState V
@@ -89,6 +95,7 @@ func (sm *StatefulMapper[IN, OUT, K, V]) ProcessBatch(
 	for i, record := range batch.Records[0:batch.TotalNumRecords] {
 
 		if !sc.IsCacheDisabled() {
+			processStart := time.Now()
 			// Get state for current record
 			curState, ok = sm.StateClient.GetSimpleState(sm.StateID, keys[i]).(V)
 			if !ok {
@@ -97,6 +104,7 @@ func (sm *StatefulMapper[IN, OUT, K, V]) ProcessBatch(
 
 			// Execute UDF to process the input record
 			output = sm.F(record, curState)
+			processDur += time.Since(processStart) // timer
 
 			// Store the timestamp of the input record - this is used to assign
 			// timestamp for the output record in Emit()
@@ -105,11 +113,15 @@ func (sm *StatefulMapper[IN, OUT, K, V]) ProcessBatch(
 			// Call collector to push the output record to the downstream
 			sm.Collector.Emit(output)
 		} else {
+			fetchStart := time.Now()
 			// Direct fetch the state from the backend
 			curState = stateClient.FetchDirectSimpleState[V](sc, keys[i], sm.StateID)
+			fetchDur += time.Since(fetchStart)
 
+			processStart := time.Now()
 			// Execute UDF to process the input record
 			output = sm.F(record, curState)
+			processDur += time.Since(processStart)
 
 			// Store the timestamp of the input record - this is used to assign
 			// timestamp for the output record in Emit()
@@ -118,15 +130,24 @@ func (sm *StatefulMapper[IN, OUT, K, V]) ProcessBatch(
 			// Call collector to push the output record to the downstream
 			sm.Collector.Emit(output)
 
+			flushStart := time.Now()
 			// Flush the single state update
 			stateClient.FlushDirectSimpleState(sc, keys[i], sm.StateID, curState)
-
+			flushDur += time.Since(flushStart)
 		}
 	}
 
 	// Flush local cache to StateService
 	if !sc.IsCacheDisabled() {
+		flushStart := time.Now()
 		sm.StateClient.FlushSimpleState()
+		flushDur += time.Since(flushStart)
+	}
+	if sm.MetricCollector != nil {
+		sm.MetricCollector.UpdateTotalBatchTime(time.Since(batchStart))
+		sm.MetricCollector.UpdateFetchTime(fetchDur)
+		sm.MetricCollector.UpdateProcessTime(processDur)
+		sm.MetricCollector.UpdateFlushTime(flushDur)
 	}
 }
 
