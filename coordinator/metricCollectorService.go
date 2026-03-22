@@ -48,7 +48,7 @@ func (coord *Coordinator) StartMetricCollectorService() {
 	var opts []grpc.ServerOption
 	grpcServer := grpc.NewServer(opts...)
 	pb.RegisterMetricCollectorServiceServer(grpcServer, metricCollectorServer)
-	metricCollectorServer.StartMetricCollectorDatabase(metricInterval)
+	metricCollectorServer.StartMetricCollectorDatabase(metricInterval, coord.Config.MetricsDBPath)
 
 	log.Printf(
 		"Metric collector service starts listening on %s ...\n",
@@ -60,10 +60,8 @@ func (coord *Coordinator) StartMetricCollectorService() {
 
 func (s *MetricCollectorServer) StartMetricCollectorDatabase(
 	metricInterval time.Duration,
+	metricDBPath string,
 ) {
-
-	// Hardcode the metric db path
-	metricDBPath := "data/metricDB/metricCollector.db"
 
 	// Create the directory if it does not exist
 	dirPath := filepath.Dir(metricDBPath)

@@ -4,14 +4,21 @@ import (
 	"io"
 	"log"
 	"os"
+	"path/filepath"
+	"runtime"
 
 	"gopkg.in/yaml.v3"
 )
 
+func getConfigPath() string {
+	_, filename, _, _ := runtime.Caller(0)
+	return filepath.Join(filepath.Dir(filename), "../../config.yaml")
+}
+
 func ReadConfig() *Configuration {
 
 	// Open the YAML configuration file
-	file, err := os.Open("./config.yaml")
+	file, err := os.Open(getConfigPath())
 	if err != nil {
 		log.Fatalf("failed to open file: %v\n", err)
 	}
