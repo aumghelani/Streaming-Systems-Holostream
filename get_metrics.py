@@ -12,6 +12,7 @@ FETCH_TIME = "Latency.FetchTime"
 PROCESS_TIME = "Latency.ProcessTime"
 FLUSH_TIME = "Latency.FlushTime"
 
+<<<<<<< HEAD
 # metric_db_path = "./data/metricDB/metricCollector.db"
 # metric_db_path = "./query/taxi/saved_metrics/metricCollector.db"
 # metric_db_path = "./query/taxi/saved_metrics_csv/metricCollector.db"
@@ -25,6 +26,9 @@ FLUSH_TIME = "Latency.FlushTime"
 
 metric_db_path = "./query/saved_metrics_low_reuse/metricCollector.db"
 
+=======
+metric_db_path = "query/test/data/metricDB/metricCollector.db"
+>>>>>>> integration
 source_operator = "testSourceOperator"
 stateful_operator = "testStatefulMapper"
 sink_operator = "testSink"

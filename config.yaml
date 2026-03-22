@@ -103,7 +103,12 @@ HashPartitionSeeds: [1, 2, 3, 4, 5]
 ###############################################################################
 
 # Metrics collector interval to report task metrics
-MetricsInterval: 5s
+MetricsInterval: 1s
+
+# Path to save the metrics file to. Should be in format 
+#`{yourspecific_run/metrucCollector.db}`
+# prefix should be different for different runs, or it will be overwritten.
+MetricsDBPath: data/metricDB/metricCollector.db
 
 ###############################################################################
 #                        Configs for reconfiguration                          #

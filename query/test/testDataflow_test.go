@@ -13,8 +13,8 @@ import (
 )
 
 func TestHighReuse(t *testing.T) {
-	config := configuration.Default()
-	config.MetricsInterval = 1 * time.Second
+	config := configuration.ReadConfig()
+	// config.MetricsInterval = 1 * time.Second
 
 	_, _, _ = testutils.DeployJob(3, func() *dataflow.Dataflow {
 		return CreateTestDataflow("high", 1000, 30000)
@@ -22,13 +22,13 @@ func TestHighReuse(t *testing.T) {
 
 	log.Println("HighReuse! Collecting metrics for 30 seconds...")
 	time.Sleep(30 * time.Second)
-	saveMetrics("../saved_metrics_high_reuse")
-	testutils.CleanUpDataFolder()
+	// saveMetrics("../saved_metrics_high_reuse")
+	// testutils.CleanUpDataFolder()
 }
 
 func TestLowReuse(t *testing.T) {
-	config := configuration.Default()
-	config.MetricsInterval = 1 * time.Second
+	config := configuration.ReadConfig()
+	// config.MetricsInterval = 1 * time.Second
 
 	_, _, _ = testutils.DeployJob(3, func() *dataflow.Dataflow {
 		return CreateTestDataflow("low", 1000, 30000)
@@ -36,8 +36,8 @@ func TestLowReuse(t *testing.T) {
 
 	log.Println("LowReuse! Collecting metrics for 30 seconds...")
 	time.Sleep(30 * time.Second)
-	saveMetrics("../saved_metrics_low_reuse")
-	testutils.CleanUpDataFolder()
+	// saveMetrics("../saved_metrics_low_reuse")
+	// testutils.CleanUpDataFolder()
 }
 
 func saveMetrics(dir string) {
