@@ -23,7 +23,7 @@ FLUSH_TIME = "Latency.FlushTime"
 # metric_db_path = "./query/test/saved_metrics_high_reuse/metricCollector.db"
 metric_db_path = "./query/saved_metrics_high_reuse/metricCollector.db"
 source_operator = "testSource"
-stateful_operator = "testKeyCount"
+stateful_operator = "testStatefulMapper"
 sink_operator = "testSink"
 
 # Return 2 dicts: timestamps_by_worker, metric_values_by_worker
