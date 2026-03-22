@@ -4,7 +4,9 @@ import (
 	"log"
 
 	"github.com/CS-551/HoloStream/api/dataflow"
-	"github.com/CS-551/HoloStream/query/examples"
+	//"github.com/CS-551/HoloStream/query/examples"
+	//"github.com/CS-551/HoloStream/query/examples"
+	"github.com/CS-551/HoloStream/benchmarks"
 )
 
 /******************************************************************************
@@ -15,5 +17,6 @@ import (
 func DefaultDataflow() *dataflow.Dataflow {
 
 	log.Println("[Job INFO] run default dataflow")
-	return examples.Example_Count_Query()
+	return benchmarks.BuildBenchmarkQuery("low")
+	//return examples.Example_Count_Query()
 }

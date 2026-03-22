@@ -16,3 +16,13 @@ __pycache__/
 
 # Results folder
 results/
+
+# Benchmark outputs — not committed
+benchmarks/results.csv
+benchmarks/logs/
+benchmarks/*.log
+
+CHANGES.md
+
+InstallationLog.txt
+
