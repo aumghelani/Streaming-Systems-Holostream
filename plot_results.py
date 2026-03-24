@@ -3,7 +3,6 @@ import numpy as np
 
 
 # Chart 1: Bar chart - Avg TotalBatchTime (ms), read-write operator
-
 ce_high = np.array([752231.5,201740,202622,400865,194798,212881,219951,191863,210007,
     190723,193243,202040,195743,200649,208803,235919,200878,223222,200488,
     204980,190559,191445,200291,191903,205344,406448,303852,209428,213090])
@@ -20,7 +19,7 @@ cd_low = np.array([1395612.5,1530540,1587307,1581909,1693985,2109485,1911187,186
     2302040,2445437,2667104,2678442,2397579,3286047,2731215,2542621,2789333,
     2890164,3154916,2941157])
 
-labels = ['High key reuse\n(20 unique keys)', 'Low key reuse\n(1000 unique keys)']
+labels = ['High key reuse\n', 'Low key reuse\n']
 ce_avg = [np.nanmean(ce_high)/1e6, np.nanmean(ce_low)/1e6]
 cd_avg = [np.nanmean(cd_high)/1e6, np.nanmean(cd_low)/1e6]
 
@@ -33,7 +32,7 @@ for b in bars1:
     ax.text(b.get_x()+b.get_width()/2, b.get_height()+0.02, f'{b.get_height():.2f}', ha='center', fontsize=9)
 for b in bars2:
     ax.text(b.get_x()+b.get_width()/2, b.get_height()+0.02, f'{b.get_height():.2f}', ha='center', fontsize=9)
-ax.set_ylabel('Avg Total Per Batch Time (ms)')
+ax.set_ylabel('Avgerage Total Per Batch Time (ms)')
 ax.set_title('Cache Disabled vs Enabled (ValueState, StatefulMap)')
 ax.set_xticks(x)
 ax.set_xticklabels(labels)
@@ -64,10 +63,10 @@ t = np.arange(len(ce_append))
 
 fig, ax = plt.subplots(figsize=(8, 5))
 ax.plot(t, ce_append, label='Cache Enabled', color='#3266ad', linewidth=2)
-ax.plot(t, cd_append, label='Cache Disabled (W/o Write Only)', color='#D85A30', linewidth=2)
+ax.plot(t, cd_append, label='Cache Disabled (w/o Write Only)', color='#D85A30', linewidth=2)
 ax.plot(t, wo_append, label='Cache Disabled + Write Only', color='#1D9E75', linewidth=2)
 ax.set_xlabel('Time (seconds)')
-ax.set_ylabel('Avg per-batch latency (ms)')
+ax.set_ylabel('Average per batch latency (ms)')
 ax.set_title('Append only ListState, High Key Reuse')
 ax.legend(fontsize=9)
 ax.grid(alpha=0.3)
@@ -81,7 +80,7 @@ fig, ax = plt.subplots(figsize=(8, 5))
 ax.plot(t, ce_append, label='Cache Enabled', color='#3266ad', linewidth=2)
 ax.plot(t, wo_append, label='Cache Disabled + Write Only', color='#1D9E75', linewidth=2)
 ax.set_xlabel('Time (seconds)')
-ax.set_ylabel('Avg per batch latency (ms)')
+ax.set_ylabel('Avgerage per batch latency (ms)')
 ax.set_title('Cache Enabled W/Write Only vs Disabled W/Write Only)')
 ax.legend(fontsize=9)
 ax.grid(alpha=0.3)
@@ -120,7 +119,7 @@ b1 = ax.barh(strategies, fetch_avg, label='Fetch', color='#378ADD')
 b2 = ax.barh(strategies, process_avg, left=fetch_avg, label='Process', color='#639922')
 left2 = [f+p for f,p in zip(fetch_avg, process_avg)]
 b3 = ax.barh(strategies, flush_avg, left=left2, label='Flush', color='#EF9F27')
-ax.set_xlabel('Avg per batch latency (ms)')
+ax.set_xlabel('Average per batch latency (ms)')
 ax.set_title('Segment breakdown: High Key Reuse')
 ax.legend(fontsize=9, loc='lower right')
 ax.grid(axis='x', alpha=0.3)
@@ -162,7 +161,7 @@ b1 = ax.barh(strategies_low, fetch_avg_low, label='Fetch', color='#378ADD')
 b2 = ax.barh(strategies_low, process_avg_low, left=fetch_avg_low, label='Process', color='#639922')
 left2_low = [f+p for f,p in zip(fetch_avg_low, process_avg_low)]
 b3 = ax.barh(strategies_low, flush_avg_low, left=left2_low, label='Flush', color='#EF9F27')
-ax.set_xlabel('Avg per batch latency (ms)')
+ax.set_xlabel('Average per batch latency (ms)')
 ax.set_title('Segment breakdown: Low Key Reuse')
 ax.legend(fontsize=9, loc='lower right')
 ax.grid(axis='x', alpha=0.3)

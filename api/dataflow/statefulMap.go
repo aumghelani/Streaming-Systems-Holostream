@@ -105,7 +105,7 @@ func (sm *StatefulMapper[IN, OUT, K, V]) ProcessBatch(
 				log.Fatalln("Fetched state failed for type assertion")
 			}
 
-			// Execute UDF to process the input record
+			// Execute User defined function to process the input record
 			output = sm.F(record, curState)
 			processDur += time.Since(processStart) // timer
 
@@ -129,7 +129,7 @@ func (sm *StatefulMapper[IN, OUT, K, V]) ProcessBatch(
 			}
 
 			processStart := time.Now()
-			// Execute UDF to process the input record
+			// Execute User defined function to process the input record
 			output = sm.F(record, curState)
 			processDur += time.Since(processStart)
 
@@ -154,10 +154,18 @@ func (sm *StatefulMapper[IN, OUT, K, V]) ProcessBatch(
 		flushDur += time.Since(flushStart)
 	}
 	if sm.MetricCollector != nil {
+		totalBatch := time.Since(batchStart)
 		sm.MetricCollector.UpdateTotalBatchTime(time.Since(batchStart))
 		sm.MetricCollector.UpdateFetchTime(fetchDur)
 		sm.MetricCollector.UpdateProcessTime(processDur)
 		sm.MetricCollector.UpdateFlushTime(flushDur)
+
+		log.Printf("Avg per-batch time: %.3fms = (Fetch: %.3fms | Process: %.3fms | Flush: %.3fms)",
+			float64(totalBatch.Nanoseconds())/1e6,
+			float64(fetchDur.Nanoseconds())/1e6,
+			float64(processDur.Nanoseconds())/1e6,
+			float64(flushDur.Nanoseconds())/1e6,
+		)
 	}
 }
 
