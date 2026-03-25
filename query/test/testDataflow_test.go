@@ -12,12 +12,33 @@ import (
 	testutils "github.com/CS-551/HoloStream/test/testUtils"
 )
 
-func TestHighReuse(t *testing.T) {
+func runExperiment(reuse string, mode string, cacheDisabled bool, metricsDir string) {
 	config := configuration.ReadConfig()
-	// config.MetricsInterval = 1 * time.Second
+	config.DisableStateCache = cacheDisabled
 
 	_, _, _ = testutils.DeployJob(3, func() *dataflow.Dataflow {
-		return CreateTestDataflow("high", 1000, 30000)
+		return CreateTestDataflow(reuse, 1000, 30000, mode)
+	}, config)
+
+	label := "CacheEnabled"
+	if cacheDisabled {
+		label = "CacheDisabled"
+	}
+
+	log.Printf("[%s/%s/%s] Collecting metrics for 30 seconds...", reuse, mode, label)
+	time.Sleep(30 * time.Second)
+	saveMetrics(metricsDir)
+	testutils.CleanUpDataFolder()
+}
+
+func TestHighReuse(t *testing.T) {
+	config := configuration.ReadConfig()
+
+	// modify to "readwrite", "appendonly", "appendwriteonly" accordingly
+	mode := "readwrite"
+
+	_, _, _ = testutils.DeployJob(3, func() *dataflow.Dataflow {
+		return CreateTestDataflow("high", 1000, 30000, mode)
 	}, config)
 
 	log.Println("HighReuse! Collecting metrics for 30 seconds...")
@@ -28,16 +49,62 @@ func TestHighReuse(t *testing.T) {
 
 func TestLowReuse(t *testing.T) {
 	config := configuration.ReadConfig()
-	// config.MetricsInterval = 1 * time.Second
+
+	// modify to "readwrite", "appendonly", "appendwriteonly" accordingly
+	mode := "readwrite"
 
 	_, _, _ = testutils.DeployJob(3, func() *dataflow.Dataflow {
-		return CreateTestDataflow("low", 1000, 30000)
+		return CreateTestDataflow("low", 1000, 30000, mode)
 	}, config)
 
 	log.Println("LowReuse! Collecting metrics for 30 seconds...")
 	time.Sleep(30 * time.Second)
 	// saveMetrics("../saved_metrics_low_reuse")
 	// testutils.CleanUpDataFolder()
+}
+
+// can't figure out how to run all tests consequtively since cleanup deletes directories, and even
+// if I recreate them, I think I need to init them elsewhere in Pebble or metricCollector.
+// just running them individually for now.
+
+func TestHighReuseReadWriteEnabled(t *testing.T) {
+	runExperiment("high", "readwrite", false, "../savedresults/high_reuse_readwrite_enabled")
+	testutils.CleanUpDataFolder()
+}
+
+func TestHighReuseReadWriteDisabled(t *testing.T) {
+	runExperiment("high", "readwrite", true, "../savedresults/high_reuse_readwrite_disabled")
+	testutils.CleanUpDataFolder()
+}
+
+func TestLowReuseReadWriteEnabled(t *testing.T) {
+	runExperiment("low", "readwrite", false, "../savedresults/low_reuse_readwrite_enabled")
+	testutils.CleanUpDataFolder()
+}
+
+func TestLowReuseReadWriteDisabled(t *testing.T) {
+	runExperiment("low", "readwrite", true, "../savedresults/low_reuse_readwrite_disabled")
+	testutils.CleanUpDataFolder()
+}
+
+func TestHighReuseAppendOnlyEnabled(t *testing.T) {
+	runExperiment("high", "appendonly", false, "../savedresults/high_reuse_appendonly_enabled")
+	testutils.CleanUpDataFolder()
+}
+
+func TestHighReuseAppendOnlyDisabled(t *testing.T) {
+	runExperiment("high", "appendonly", true, "../savedresults/high_reuse_appendonly_disabled")
+	testutils.CleanUpDataFolder()
+}
+
+func TestHighReuseAppendWriteOnlyEnabled(t *testing.T) {
+	runExperiment("high", "appendwriteonly", false, "../savedresults/high_reuse_appendwriteonly_enabled")
+	testutils.CleanUpDataFolder()
+}
+
+func TestHighReuseAppendWriteOnlyDisabled(t *testing.T) {
+	runExperiment("high", "appendwriteonly", true, "../savedresults/high_reuse_appendwriteonly_disabled")
+	testutils.CleanUpDataFolder()
 }
 
 func saveMetrics(dir string) {
