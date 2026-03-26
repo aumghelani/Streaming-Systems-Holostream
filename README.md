@@ -66,6 +66,9 @@ Use the provided script by running
 ./runExperiments.sh
 ```
 
+> you may need to grant the appropriate permission using
+> chmod u+x runExperiments.sh
+
  or run them individually or sequentially  :
 ```bash
 go test -v ./query/test -run TestHighReuseReadWriteEnabled

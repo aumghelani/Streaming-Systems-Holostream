@@ -97,16 +97,6 @@ func TestHighReuseAppendOnlyDisabled(t *testing.T) {
 	testutils.CleanUpDataFolder()
 }
 
-func TestHighReuseAppendWriteOnlyEnabled(t *testing.T) {
-	runExperiment("high", "appendwriteonly", false, "../savedresults/high_reuse_appendwriteonly_enabled")
-	testutils.CleanUpDataFolder()
-}
-
-func TestHighReuseAppendWriteOnlyDisabled(t *testing.T) {
-	runExperiment("high", "appendwriteonly", true, "../savedresults/high_reuse_appendwriteonly_disabled")
-	testutils.CleanUpDataFolder()
-}
-
 func saveMetrics(dir string) {
 	err := os.MkdirAll(dir, os.ModePerm)
 	if err != nil {
