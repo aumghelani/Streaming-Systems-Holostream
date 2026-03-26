@@ -87,7 +87,7 @@ func CreateTestDataflow(reuseLevel string, eventRate int, maxRecords int, mode s
 		mapperOperator := dataflow.NewStatefulMapper[*models.TestRecord, *models.TestRecord, int, *stateType.ListState[*tuple.Tuple1[int64]]](
 			"testStatefulMapper", keyAssigner, mapperFunc,
 		)
-		mapperOperator.WriteOnly = true
+		mapperOperator.WriteOnly = false
 		mapperOperator.SetParallelism(1)
 		dataflow.AddOperator(df, mapperOperator)
 		dataflow.Add1To1Stream(df, sourceOperator, mapperOperator)
@@ -106,7 +106,19 @@ func CreateTestDataflow(reuseLevel string, eventRate int, maxRecords int, mode s
 		dataflow.AddOperator(df, mapperOperator)
 		dataflow.Add1To1Stream(df, sourceOperator, mapperOperator)
 		dataflow.Add1To1Stream(df, mapperOperator, sinkOperator)
-
+	case "appendwriteonly":
+		mapperFunc := func(record *models.TestRecord, state *stateType.ListState[*tuple.Tuple1[int64]]) *models.TestRecord {
+			state.Add(tuple.NewTuple1(record.V2))
+			return record
+		}
+		mapperOperator := dataflow.NewStatefulMapper[*models.TestRecord, *models.TestRecord, int, *stateType.ListState[*tuple.Tuple1[int64]]](
+			"testStatefulMapper", keyAssigner, mapperFunc,
+		)
+		mapperOperator.WriteOnly = true
+		mapperOperator.SetParallelism(1)
+		dataflow.AddOperator(df, mapperOperator)
+		dataflow.Add1To1Stream(df, sourceOperator, mapperOperator)
+		dataflow.Add1To1Stream(df, mapperOperator, sinkOperator)
 	default:
 		log.Fatalf("Unknown mode: %s. Use 'readwrite', 'appendonly', or 'writeonly'", mode)
 	}
