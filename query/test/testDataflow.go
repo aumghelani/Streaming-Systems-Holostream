@@ -47,21 +47,50 @@ func CreateTestDataflow(reuseLevel string, eventRate int, maxRecords int) *dataf
 	}
 	keyAssigner := ka.NewKeyAssigner(keyGetter)
 
-	mapperFunc := func(record *models.TestRecord, state *stateType.ValueState[*tuple.Tuple1[int]]) *models.TestRecord {
-		tup, ok := state.Get() // get value inside tuple from state
-		var stateVal int
-		if ok && tup != nil {
-			stateVal = tup.V1
-		}
-		record.V2 = record.V2 + int64(stateVal)      // add state value to record value (sort of dummy math but using state)
-		state.Set(tuple.NewTuple1((int(record.V2)))) // write new state
+	// mapperFunc := func(record *models.TestRecord, state *stateType.ValueState[*tuple.Tuple1[int]]) *models.TestRecord {
+	// 	tup, ok := state.Get() // get value inside tuple from state
+	// 	var stateVal int
+	// 	if ok && tup != nil {
+	// 		stateVal = tup.V1
+	// 	}
+	// 	record.V2 = record.V2 + int64(stateVal)      // add state value to record value (sort of dummy math but using state)
+	// 	state.Set(tuple.NewTuple1((int(record.V2)))) // write new state
+	// 	return record
+	// }
+
+	// mapperOperator := dataflow.NewStatefulMapper[*models.TestRecord, *models.TestRecord, int, *stateType.ValueState[*tuple.Tuple1[int]]](
+	// 	"testStatefulMapper",
+	// 	keyAssigner,
+	// 	mapperFunc,
+	// )
+
+	// listState append only
+	mapperFunc := func(record *models.TestRecord, state *stateType.ListState[*tuple.Tuple1[int64]]) *models.TestRecord {
+		state.Add(tuple.NewTuple1(record.V2))
 		return record
 	}
-	mapperOperator := dataflow.NewStatefulMapper[*models.TestRecord, *models.TestRecord, int, *stateType.ValueState[*tuple.Tuple1[int]]](
+
+	mapperOperator := dataflow.NewStatefulMapper[*models.TestRecord, *models.TestRecord, int, *stateType.ListState[*tuple.Tuple1[int64]]](
 		"testStatefulMapper",
 		keyAssigner,
 		mapperFunc,
 	)
+
+	// valueState append only
+	// 	mapperFunc := func(record *models.TestRecord, state *stateType.ValueState[*tuple.Tuple1[int64]]) *models.TestRecord {
+	// 	state.Set(tuple.NewTuple1(record.V2))
+	// 	return record
+	// }
+
+	// mapperOperator := dataflow.NewStatefulMapper[*models.TestRecord, *models.TestRecord, int, *stateType.ValueState[*tuple.Tuple1[int64]]](
+	// 	"testStatefulMapper",
+	// 	keyAssigner,
+	// 	mapperFunc,
+	// )
+
+	// write only flag
+	mapperOperator.WriteOnly = true
+
 	mapperOperator.SetParallelism(1)
 	dataflow.AddOperator(df, mapperOperator)
 

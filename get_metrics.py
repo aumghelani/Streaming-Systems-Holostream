@@ -12,17 +12,8 @@ FETCH_TIME = "Latency.FetchTime"
 PROCESS_TIME = "Latency.ProcessTime"
 FLUSH_TIME = "Latency.FlushTime"
 
-# metric_db_path = "./data/metricDB/metricCollector.db"
-# # metric_db_path = "./query/taxi/saved_metrics/metricCollector.db"
-# metric_db_path = "./query/taxi/saved_metrics_csv/metricCollector.db"
-
-# source_operator = "taxiSource"
-# stateful_operator = "routeFrequency"
-# sink_operator = "sink"
-
-# metric_db_path = "./query/test/saved_metrics_high_reuse/metricCollector.db"
-metric_db_path = "./query/saved_metrics_high_reuse/metricCollector.db"
-source_operator = "testSource"
+metric_db_path = "query/test/data/metricDB/metricCollector.db"
+source_operator = "testSourceOperator"
 stateful_operator = "testStatefulMapper"
 sink_operator = "testSink"
 

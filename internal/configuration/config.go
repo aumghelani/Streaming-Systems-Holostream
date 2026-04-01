@@ -113,6 +113,8 @@ type Configuration struct {
 
 	MetricsInterval time.Duration `yaml:"MetricsInterval"`
 
+	MetricsDBPath string `yaml:"MetricsDBPath"`
+
 	/**************************************************************************
 						    Configs for reconfiguration
 	**************************************************************************/
@@ -155,8 +157,7 @@ func Default() *Configuration {
 		PebbleSyncOnWrite:       false,
 		TiKVAddr:                "192.168.1.101:2379",
 		StateMigrationChunkSize: 1048576,
-		// DisableStateCache:       false,
-		DisableStateCache: true,
+		DisableStateCache:       true,
 		// Configs for key partitioning
 		NumBuckets:             1024,
 		HashFuncType:           "murmurhash",
@@ -166,6 +167,7 @@ func Default() *Configuration {
 		HashPartitionSeeds:     []uint64{2345, 5678, 91011, 121314, 151617},
 		// Metric
 		MetricsInterval: 5 * time.Second,
+		MetricsDBPath:   "data/metricDB/metricCollector.db",
 		// Reconfig
 		ReconfigProtocol: "stop-and-restart",
 		// Debug
