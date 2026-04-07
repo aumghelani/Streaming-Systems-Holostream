@@ -82,7 +82,9 @@ type Configuration struct {
 	// Disable the batch-oriented state cache in StateClient. When true,
 	// stateful operators fetch and flush state per record instead of using the
 	// per-batch cache.
-	DisableStateCache bool `yaml:"DisableStateCache"`
+	// DisableStateCache bool `yaml:"DisableStateCache"`
+
+	StateCacheMode string `yaml:"StateCacheMode"`
 
 	/**************************************************************************
 					  Key space partitioning related configs
@@ -157,7 +159,7 @@ func Default() *Configuration {
 		PebbleSyncOnWrite:       false,
 		TiKVAddr:                "192.168.1.101:2379",
 		StateMigrationChunkSize: 1048576,
-		DisableStateCache:       true,
+		StateCacheMode:          "batch",
 		// Configs for key partitioning
 		NumBuckets:             1024,
 		HashFuncType:           "murmurhash",

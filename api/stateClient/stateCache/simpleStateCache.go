@@ -169,6 +169,31 @@ func (s *SimpleStateCache[K, V]) GetSimpleState(key K) any {
 	return val
 }
 
+// HasSimpleState checks if a specified key is present in state
+// Returns true even if value is empty
+func (s *SimpleStateCache[K, V]) HasSimpleState(key K) bool {
+	_, found := s.cache[key]
+	return found
+}
+
+func (s *SimpleStateCache[K, V]) PutSimpleState(key K, value any) {
+	s.cache[key] = value.(V)
+}
+
+func (s *SimpleStateCache[K, V]) PutSimpleStateFromSerialized(key K, serializedValue []byte) {
+	s.cache[key] = s.deserializeValue(serializedValue)
+}
+
+func (s *SimpleStateCache[K, V]) DeleteSimpleState(key K) {
+	delete(s.cache, key)
+}
+
+func (s *SimpleStateCache[K, V]) MarkClean(key K) {
+	if val, ok := s.cache[key]; ok {
+		val.MarkClean()
+	}
+}
+
 /******************************************************************************
 				  Dummy API implementation for WindowStateCache
 ******************************************************************************/

@@ -33,7 +33,6 @@ func NewValueState[V tuple.Tuple](val V) *ValueState[V] {
 }
 
 func (v *ValueState[V]) Get() (V, bool) {
-
 	// This is an empty state
 	if !v.hasValue {
 		var zero V
@@ -91,7 +90,6 @@ func (v *ValueState[V]) SerializeInc(
 	tupleSizer network.TupleSizer,
 	tupleEncoder network.TupleEncoder,
 ) []byte {
-
 	log.Fatalln("ValueState does not support incremental serialization")
 	return nil
 }

@@ -50,7 +50,6 @@ func (s *WindowStateCache[K, V]) SetWindowStateCache(
 	timestamps []int64,
 	serializedValues [][]byte,
 ) {
-
 	// Hard reset the cache
 	s.cache = make(map[K]map[int64]V)
 
@@ -84,7 +83,6 @@ func (s *WindowStateCache[K, V]) GetWindowStateFlushData(
 	serializedKeys [][]byte,
 	bucketIDs []int64,
 ) ([][]byte, []int64, [][]byte, [][]byte, []int64, [][]byte, [][]byte, []int64) {
-
 	if len(keys) != len(timestamps) || len(timestamps) != len(serializedKeys) {
 		log.Fatalln(
 			"keys, timestamps, and serializedKeys must have the same length",
@@ -111,7 +109,6 @@ func (s *WindowStateCache[K, V]) GetWindowStateFlushData(
 		val = s.cache[key][timestamps[i]]
 
 		if !val.HasValue() {
-
 			// This is an empty state and hasn't been updated since fetch
 			continue
 		} else if val.IsDeleted() {
@@ -184,7 +181,6 @@ func (s *WindowStateCache[K, V]) GetWindowState(
 	key K,
 	timestamp int64,
 ) any {
-
 	if windows, ok := s.cache[key]; ok {
 		if val, ok := windows[timestamp]; ok {
 			return val
@@ -219,4 +215,25 @@ func (s *WindowStateCache[K, V]) GetSimpleStateFlushData(
 func (s *WindowStateCache[K, V]) GetSimpleState(key K) any {
 	log.Fatalln("GetSimpleState not implemented")
 	return nil
+}
+
+func (s *WindowStateCache[K, V]) HasSimpleState(key K) bool {
+	log.Fatalln("HasSimpleState not implemented for WindowStateCache")
+	return false
+}
+
+func (s *WindowStateCache[K, V]) PutSimpleState(key K, value any) {
+	log.Fatalln("PutSimpleState not implemented for WindowStateCache")
+}
+
+func (s *WindowStateCache[K, V]) PutSimpleStateFromSerialized(key K, serializedValue []byte) {
+	log.Fatalln("PutSimpleStateFromSerialized not implemented for WindowStateCache")
+}
+
+func (s *WindowStateCache[K, V]) DeleteSimpleState(key K) {
+	log.Fatalln("DeleteSimpleState not implemented for WindowStateCache")
+}
+
+func (s *WindowStateCache[K, V]) MarkClean(key K) {
+	log.Fatalln("MarkClean not implemented for WindowStateCache")
 }

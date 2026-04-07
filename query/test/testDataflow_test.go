@@ -14,7 +14,11 @@ import (
 
 func runExperiment(reuse string, mode string, cacheDisabled bool, metricsDir string) {
 	config := configuration.ReadConfig()
-	config.DisableStateCache = cacheDisabled
+	if cacheDisabled {
+		config.StateCacheMode = "disabled"
+	} else {
+		config.StateCacheMode = "batch"
+	}
 
 	_, _, _ = testutils.DeployJob(3, func() *dataflow.Dataflow {
 		return CreateTestDataflow(reuse, 1000, 30000, mode)

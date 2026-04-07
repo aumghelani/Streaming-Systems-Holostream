@@ -17,7 +17,6 @@ We have 2 state cache implementations:
 */
 
 type StateCache[K comparable] interface {
-
 	// Setup at task placement time. Input: if allow incremental serialization
 	// at state flush (this is only needed for ListState with append-only)
 	Setup(bool)
@@ -89,11 +88,16 @@ type StateCache[K comparable] interface {
 	// from the cache. There must exist the requested key though it could be an
 	// empty state.
 	GetWindowState(K, int64) any
+
+	HasSimpleState(key K) bool
+	PutSimpleState(key K, value any)
+	PutSimpleStateFromSerialized(key K, serializedValue []byte)
+	DeleteSimpleState(key K)
+	MarkClean(key K)
 }
 
 // Common struct for both SimpleStateCache and WindowStateCache.
 type StateCacheBase[V stateType.StateType] struct {
-
 	// Allow incremental serialization for state flush. This is only used for
 	// ListState with append operation. If enabled and ListState update is
 	// append-only, we only serialize the newly appended values for flush.
@@ -116,7 +120,6 @@ func newStateCacheBase[V stateType.StateType]() *StateCacheBase[V] {
 
 // Setup at runtime (task placement time) - init codec
 func (s *StateCacheBase[V]) setup(allowIncSerialization bool) {
-
 	var v V
 	v = v.New().(V)
 	s.valueEncoder = v.GetTupleEncoder()
