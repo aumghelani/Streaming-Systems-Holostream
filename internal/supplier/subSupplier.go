@@ -15,12 +15,12 @@ import (
 // SubSupplier defines a single upstream operator inside the Supplier.
 
 type SubSupplier interface {
-
 	// Setup SubSupplier at task placement time
 	Setup()
 
 	// Get the next WorkUnit from upstreams. This is a non-blocking read
 	GetWorkUnit() (buffer.WorkUnit, bool)
+	PeekWorkUnit() (buffer.WorkUnit, bool)
 
 	// Get the name of the SubSupplier (upstream operator name)
 	GetOperatorName() string
@@ -53,7 +53,6 @@ type SubSupplier interface {
 
 // Base implementation of SubSupplier
 type SubSupplierBase[T tuple.Tuple] struct {
-
 	// Name of the upstream operator
 	OperatorName string
 
@@ -78,7 +77,6 @@ func NewSubSupplierBase[T tuple.Tuple](
 
 // Setup SubSupplier at task placement time
 func (ss *SubSupplierBase[T]) Setup() {
-
 	ss.Upstreams = make([]*network.Upstream[T], 0)
 
 	// Create the Decoding function based on type T
@@ -103,7 +101,6 @@ func (ss *SubSupplierBase[T]) AddUpstream(
 	metricCollector *metric.MetricCollector,
 	isPeer bool,
 ) {
-
 	newUpstream := network.NewUpstream[T](
 		conn,
 		config,
@@ -125,7 +122,6 @@ func (ss *SubSupplierBase[T]) GetNumUpstreams() int {
 // Traverse all upstreams of this SubSupplier and calculate the min watermark.
 // If any upstream's watermark is unset, return false.
 func (ss *SubSupplierBase[T]) GetSubSupplierWM() (*buffer.Watermark, bool) {
-
 	if len(ss.Upstreams) == 0 {
 		return nil, false
 	}
