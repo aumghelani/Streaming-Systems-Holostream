@@ -38,7 +38,7 @@ type StateCache[K comparable] interface {
 	**************************************************************************/
 
 	// Set cache with pre-fetched serialized values.
-	SetSimpleStateCache([]K, [][]byte)
+	SetSimpleStateCache([]K, [][]byte) ([]K, []any)  // changed to return slices of evicted keys & values
 
 	// Identify state in the cache that needs to be flushed to StateService
 	// (updated since last fetch). This includes both updated states and states

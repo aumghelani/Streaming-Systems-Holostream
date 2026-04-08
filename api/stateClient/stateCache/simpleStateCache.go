@@ -53,7 +53,10 @@ func (s *SimpleStateCache[K, V]) IsUnset() bool {
 func (s *SimpleStateCache[K, V]) SetSimpleStateCache(
 	keys []K,
 	serializedValues [][]byte,
-) {
+) ([]K, []any) { // added return types (keysand values slice)
+	// hold evicted data (to be checked against state backend to prevent dirty reads)
+	var evictedKeys []K
+	var evictedVals []any
 	// // Hard reset the cache
 	// s.cache = make(map[K]V)
 	if s.cache == nil {
