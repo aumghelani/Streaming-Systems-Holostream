@@ -84,6 +84,13 @@ type Configuration struct {
 	// per-batch cache.
 	DisableStateCache bool `yaml:"DisableStateCache"`
 
+	// Size of the state cache per stateID in number of k-v pairs
+	CacheSize int `yaml:"CacheSize"`
+
+	// Policy by which cache will be evicted: "random", "lru"
+	// random or least recently used
+	CachePolicy string `yaml:"random"`
+
 	/**************************************************************************
 					  Key space partitioning related configs
 	**************************************************************************/
@@ -158,6 +165,8 @@ func Default() *Configuration {
 		TiKVAddr:                "192.168.1.101:2379",
 		StateMigrationChunkSize: 1048576,
 		DisableStateCache:       true,
+		CacheSize:               256,
+		CachePolicy:             "random",
 		// Configs for key partitioning
 		NumBuckets:             1024,
 		HashFuncType:           "murmurhash",

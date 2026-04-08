@@ -2,6 +2,8 @@ package stateCache
 
 import (
 	"log"
+	"math/rand/v2"
+	"slices"
 
 	"github.com/CS-551/HoloStream/api/stateClient/stateType"
 )
@@ -10,6 +12,8 @@ type SimpleStateCache[K comparable, V stateType.StateType] struct {
 	*StateCacheBase[V]
 
 	cache map[K]V
+
+	cacheSize int
 }
 
 var _ StateCache[any] = (*SimpleStateCache[any, stateType.StateType])(
@@ -28,8 +32,9 @@ func NewSimpleStateCache[K comparable, V stateType.StateType]() *SimpleStateCach
 ******************************************************************************/
 
 // Setup at runtime (task placement time) - init codec
-func (s *SimpleStateCache[K, V]) Setup(allowIncSerialization bool) {
-	s.setup(allowIncSerialization)
+func (s *SimpleStateCache[K, V]) Setup(allowIncSerialization bool, cacheSize int, cachePolicy string) {
+	s.setup(allowIncSerialization, cachePolicy)
+	s.cacheSize = cacheSize
 }
 
 // Clear the cache
@@ -49,10 +54,30 @@ func (s *SimpleStateCache[K, V]) SetSimpleStateCache(
 	keys []K,
 	serializedValues [][]byte,
 ) {
-	// Hard reset the cache
-	s.cache = make(map[K]V)
+	// // Hard reset the cache
+	// s.cache = make(map[K]V)
+	if s.cache == nil {
+		s.cache = make(map[K]V)
+	}
+
+	// We are assuming that the cache will always be big enough to hold max keys in input batch
+	removable_keys := []K{}
+	for cachedKey := range s.cache {
+		if !slices.Contains(keys, cachedKey) {
+			removable_keys = append(removable_keys, cachedKey)
+		}
+	}
 
 	for i, key := range keys {
+		if _, exists := s.cache[key]; !exists && len(s.cache) >= s.cacheSize {
+			if len(removable_keys) > 0 {
+				randomIdx := rand.IntN(len(removable_keys))
+				evictedKey := removable_keys[randomIdx]
+				delete(s.cache, evictedKey)
+				removable_keys = append(removable_keys[:randomIdx], removable_keys[randomIdx+1:]...)
+			}
+		}
+
 		stateVal := s.deserializeValue(serializedValues[i])
 		s.cache[key] = stateVal
 	}

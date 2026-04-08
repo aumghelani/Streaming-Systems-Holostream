@@ -2,6 +2,8 @@ package stateCache
 
 import (
 	"log"
+	"math/rand/v2"
+	"slices"
 
 	"github.com/CS-551/HoloStream/api/stateClient/stateType"
 )
@@ -10,6 +12,8 @@ type WindowStateCache[K comparable, V stateType.StateType] struct {
 	*StateCacheBase[V]
 
 	cache map[K]map[int64]V
+
+	cacheSize int // Here the k-v size would probably mean the number of keys we hold in map
 }
 
 var _ StateCache[any] = (*WindowStateCache[any, stateType.StateType])(
@@ -28,8 +32,9 @@ func NewWindowStateCache[K comparable, V stateType.StateType]() *WindowStateCach
 ******************************************************************************/
 
 // Setup at runtime (task placement time) - init codec
-func (s *WindowStateCache[K, V]) Setup(allowIncSerialization bool) {
-	s.StateCacheBase.setup(allowIncSerialization)
+func (s *WindowStateCache[K, V]) Setup(allowIncSerialization bool, cacheSize int, cachePolicy string) {
+	s.StateCacheBase.setup(allowIncSerialization, cachePolicy)
+	s.cacheSize = cacheSize
 }
 
 // Clear the cache
@@ -45,16 +50,33 @@ func (s *WindowStateCache[K, V]) IsUnset() bool {
 // Reset the cache with fetched values.
 // 1. Hard reset the cache - cache is used within the scope of a batch
 // 2. Deserialize the fetched values and populate the cache
+// 3. Evict random entries when cache exceeds size limit
 func (s *WindowStateCache[K, V]) SetWindowStateCache(
 	keys []K,
 	timestamps []int64,
 	serializedValues [][]byte,
 ) {
+	if s.cache == nil {
+		s.cache = make(map[K]map[int64]V)
+	}
 
-	// Hard reset the cache
-	s.cache = make(map[K]map[int64]V)
+	removableKeys := []K{}
+	for cachedKey := range s.cache {
+		if !slices.Contains(keys, cachedKey) {
+			removableKeys = append(removableKeys, cachedKey)
+		}
+	}
 
 	for i, key := range keys {
+		if _, exists := s.cache[key]; !exists && len(s.cache) >= s.cacheSize {
+			if len(removableKeys) > 0 {
+				randomIdx := rand.IntN(len(removableKeys))
+				evictedKey := removableKeys[randomIdx]
+				delete(s.cache, evictedKey)
+				removableKeys = append(removableKeys[:randomIdx], removableKeys[randomIdx+1:]...)
+			}
+		}
+
 		stateVal := s.deserializeValue(serializedValues[i])
 
 		if windows, ok := s.cache[key]; ok {

@@ -75,6 +75,13 @@ StateMigrationChunkSize: 1048576
 # fetch and flush state per record instead of caching state for the whole batch.
 DisableStateCache: true
 
+# Size of the state cache per statesID
+# in number of k-v pairs, probably
+CacheSize: 256
+
+# Policy by which cache will be evicted ("random", "lru")
+CachePolicy: random
+
 ###############################################################################
 #                         Configs for key partitioning                        #
 ###############################################################################

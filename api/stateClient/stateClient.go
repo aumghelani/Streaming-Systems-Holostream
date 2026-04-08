@@ -153,7 +153,7 @@ func (sc *StateClient[K]) Setup(
 		config.StateBackendType != "memory"
 
 	for _, cache := range sc.cache {
-		cache.Setup(sc.allowIncrementalSerialization)
+		cache.Setup(sc.allowIncrementalSerialization, config.CacheSize, config.CachePolicy)
 	}
 }
 
