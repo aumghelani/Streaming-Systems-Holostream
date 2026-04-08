@@ -9,7 +9,6 @@ import (
 
 // Lock-free ring buffer implementation
 type RingBuffer[T tuple.Tuple] struct {
-
 	// Capacity of the buffer
 	capacity int64
 
@@ -31,7 +30,6 @@ type RingBuffer[T tuple.Tuple] struct {
 func NewInputRingBuffer[T tuple.Tuple](
 	config *configuration.Configuration,
 ) *RingBuffer[T] {
-
 	return &RingBuffer[T]{
 		capacity:  config.BufferSize,
 		count:     0,
@@ -48,7 +46,6 @@ func NewInputRingBuffer[T tuple.Tuple](
 func NewOutputRingBuffer[T tuple.Tuple](
 	config *configuration.Configuration,
 ) *RingBuffer[T] {
-
 	return &RingBuffer[T]{
 		capacity:  config.BufferSize,
 		count:     0,
@@ -59,7 +56,6 @@ func NewOutputRingBuffer[T tuple.Tuple](
 }
 
 func (rb *RingBuffer[T]) Enqueue(workUnit WorkUnit) bool {
-
 	// Check if there are available slots
 	count := atomic.LoadInt64(&rb.count)
 	if count == rb.capacity {
@@ -80,8 +76,20 @@ func (rb *RingBuffer[T]) Enqueue(workUnit WorkUnit) bool {
 	return true
 }
 
-func (rb *RingBuffer[T]) Dequeue() (WorkUnit, bool) {
+func (rb *RingBuffer[T]) Peek() (WorkUnit, bool) {
+	// Check if the buffer is empty
+	count := atomic.LoadInt64(&rb.count)
+	if count == 0 {
+		return nil, false
+	}
 
+	// Pull the next available element
+	next := rb.buffer[rb.read_idx]
+
+	return next, true
+}
+
+func (rb *RingBuffer[T]) Dequeue() (WorkUnit, bool) {
 	// Check if the buffer is empty
 	count := atomic.LoadInt64(&rb.count)
 	if count == 0 {
