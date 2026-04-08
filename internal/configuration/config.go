@@ -85,6 +85,7 @@ type Configuration struct {
 	// DisableStateCache bool `yaml:"DisableStateCache"`
 
 	StateCacheMode string `yaml:"StateCacheMode"`
+	PrefetchBatch  bool   `yaml:PrefetchBatch`
 
 	/**************************************************************************
 					  Key space partitioning related configs
@@ -160,6 +161,7 @@ func Default() *Configuration {
 		TiKVAddr:                "192.168.1.101:2379",
 		StateMigrationChunkSize: 1048576,
 		StateCacheMode:          "batch",
+		PrefetchBatch:           false,
 		// Configs for key partitioning
 		NumBuckets:             1024,
 		HashFuncType:           "murmurhash",
