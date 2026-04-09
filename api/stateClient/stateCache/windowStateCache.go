@@ -237,3 +237,15 @@ func (s *WindowStateCache[K, V]) DeleteSimpleState(key K) {
 func (s *WindowStateCache[K, V]) MarkClean(key K) {
 	log.Fatalln("MarkClean not implemented for WindowStateCache")
 }
+
+func (s *WindowStateCache[K, V]) HasWindowState(key K, windowStart int64) bool {
+	if s.cache == nil {
+		return false
+	}
+	windows, ok := s.cache[key]
+	if !ok {
+		return false
+	}
+	_, exists := windows[windowStart]
+	return exists
+}

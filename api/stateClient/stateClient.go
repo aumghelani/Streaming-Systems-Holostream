@@ -511,6 +511,215 @@ func (sc *StateClient[K]) fetchSimpleStateCrossBatch(keys []K, stateIDs []uint16
 	return numFetchedKeys
 }
 
+// flushSimpleStateCrossBatch implements cross-batch flush for simple state.
+// It flushes current batch keys and marks them clean, but keeps entries in cache.
+func (sc *StateClient[K]) flushSimpleStateCrossBatch() (int, int, int) {
+	// Prepare serialized data for data service APIs. We group all requests
+	// into 3 types: overwrite, merge, and delete
+	allSerializedKeysToWrite := make(map[uint16][][]byte)
+	allBucketIDsToWrite := make(map[uint16][]int64)
+	allSerializedValuesToWrite := make(map[uint16][][]byte)
+	allSerializedKeysToMerge := make(map[uint16][][]byte)
+	allBucketIDsToMerge := make(map[uint16][]int64)
+	allSerializedValuesToMerge := make(map[uint16][][]byte)
+	allSerializedKeysToDelete := make(map[uint16][][]byte)
+	allBucketIDsToDelete := make(map[uint16][]int64)
+
+	// Go over current states in cache to get data to flush
+	for stateID, serializedKeysPerState := range sc.serializedKeys {
+
+		serializedKeysToWrite,
+			bucketIDsToWrite,
+			serializedValuesToWrite,
+			serializedKeysToMerge,
+			bucketIDsToMerge,
+			serializedValuesToMerge,
+			serializedKeysToDelete,
+			bucketIDsToDelete := sc.cache[stateID].GetSimpleStateFlushData(
+			sc.dedupedKeys,
+			serializedKeysPerState,
+			sc.bucketIDs,
+		)
+
+		if len(serializedKeysToWrite) > 0 {
+			allSerializedKeysToWrite[stateID] = serializedKeysToWrite
+			allBucketIDsToWrite[stateID] = bucketIDsToWrite
+			allSerializedValuesToWrite[stateID] = serializedValuesToWrite
+		}
+		if len(serializedKeysToMerge) > 0 {
+			allSerializedKeysToMerge[stateID] = serializedKeysToMerge
+			allBucketIDsToMerge[stateID] = bucketIDsToMerge
+			allSerializedValuesToMerge[stateID] = serializedValuesToMerge
+		}
+		if len(serializedKeysToDelete) > 0 {
+			allSerializedKeysToDelete[stateID] = serializedKeysToDelete
+			allBucketIDsToDelete[stateID] = bucketIDsToDelete
+		}
+	}
+
+	// Flush: Overwrite state to StateService
+	if len(allSerializedKeysToWrite) > 0 {
+		sc.stateService.SetManyMultiState(
+			allSerializedKeysToWrite,
+			allSerializedValuesToWrite,
+			allBucketIDsToWrite,
+		)
+	}
+
+	// Flush: Merge write state to StateService
+	if len(allSerializedKeysToMerge) > 0 {
+		sc.stateService.MergeManyMultiState(
+			allSerializedKeysToMerge,
+			allSerializedValuesToMerge,
+			allBucketIDsToMerge,
+		)
+	}
+
+	// Flush: Delete state from StateService
+	if len(allSerializedKeysToDelete) > 0 {
+		sc.stateService.DeleteMany(
+			allSerializedKeysToDelete,
+			allBucketIDsToDelete,
+		)
+	}
+
+	// After successful flush, mark entries clean so they don't get reflushed
+	// Keep entries in cache for next batch
+	for stateID := range sc.serializedKeys {
+		for _, key := range sc.dedupedKeys {
+			sc.cache[stateID].MarkClean(key)
+		}
+	}
+
+	// Return the number of flushed keys
+	numOverwrite := 0
+	numMerge := 0
+	numDelete := 0
+	for _, keys := range allSerializedKeysToWrite {
+		numOverwrite += len(keys)
+	}
+	for _, keys := range allSerializedKeysToMerge {
+		numMerge += len(keys)
+	}
+	for _, keys := range allSerializedKeysToDelete {
+		numDelete += len(keys)
+	}
+	return numOverwrite, numMerge, numDelete
+}
+
+// fetchWindowStateCrossBatch implements cross-batch caching for window state.
+// It checks the cache first and only fetches key+windowStart pairs not already in the cache.
+func (sc *StateClient[K]) fetchWindowStateCrossBatch(keys []K, timestamps []int64, stateIDs []uint16) int {
+	// De-duplicate [key + windowStartTime] pairs to avoid duplicate fetch
+	keysSeen := make(map[K]map[int64]struct{})
+	sc.dedupedKeys = make([]K, 0, len(keys))
+	sc.dedupedWindowStartTimes = make([]int64, 0, len(timestamps))
+	for i := range keys {
+		windowsPerKey, ok := keysSeen[keys[i]]
+		if ok {
+			if _, ok := windowsPerKey[timestamps[i]]; ok {
+				continue
+			} else {
+				windowsPerKey[timestamps[i]] = struct{}{}
+			}
+		} else {
+			keysSeen[keys[i]] = make(map[int64]struct{})
+			keysSeen[keys[i]][timestamps[i]] = struct{}{}
+		}
+		sc.dedupedKeys = append(sc.dedupedKeys, keys[i])
+		sc.dedupedWindowStartTimes = append(sc.dedupedWindowStartTimes, timestamps[i])
+	}
+
+	// Allocate space for serialized keys (for current batch context)
+	sc.serializedKeys = make(map[uint16][][]byte)
+	for _, stateID := range stateIDs {
+		sc.serializedKeys[stateID] = make([][]byte, 0, len(sc.dedupedKeys))
+	}
+
+	// Serialize keys
+	sc.bucketIDs = make([]int64, len(sc.dedupedKeys))
+
+	// Find which key+window pairs are already in cache (hits) vs not in cache (misses)
+	missKeys := make([]K, 0)
+	missTimestamps := make([]int64, 0)
+	missIdxs := make([]int, 0)
+
+	for i, key := range sc.dedupedKeys {
+		windowStart := sc.dedupedWindowStartTimes[i]
+		stateID := stateIDs[0]
+
+		// Serialize the key for the 1st state
+		serializedKey, bucketId := sc.encodeWindowKey(key, windowStart, stateID)
+		sc.bucketIDs[i] = bucketId
+		sc.serializedKeys[stateID] = append(
+			sc.serializedKeys[stateID],
+			serializedKey,
+		)
+
+		// Serialize the key for multi-state operators
+		sc.serializeMultiStateWindowKeys(serializedKey, stateIDs[1:])
+
+		// Check if key+window is already in cache for the first state
+		// If yes, it's a hit - skip fetching. If no, it's a miss.
+		if !sc.cache[stateID].HasWindowState(key, windowStart) {
+			missKeys = append(missKeys, key)
+			missTimestamps = append(missTimestamps, windowStart)
+			missIdxs = append(missIdxs, i)
+		}
+	}
+
+	// If all key+window pairs are hits (cache hit for all), return 0 fetched
+	if len(missKeys) == 0 {
+		return 0
+	}
+
+	// Build serialized keys for miss keys only
+	missSerializedKeys := make(map[uint16][][]byte)
+	missBucketIDs := make([]int64, 0, len(missKeys))
+	for _, stateID := range stateIDs {
+		missSerializedKeys[stateID] = make([][]byte, 0, len(missKeys))
+	}
+
+	for _, oldIdx := range missIdxs {
+		key := sc.dedupedKeys[oldIdx]
+		windowStart := sc.dedupedWindowStartTimes[oldIdx]
+		stateID := stateIDs[0]
+		serializedKey, bucketId := sc.encodeWindowKey(key, windowStart, stateID)
+		missBucketIDs = append(missBucketIDs, bucketId)
+		missSerializedKeys[stateID] = append(missSerializedKeys[stateID], serializedKey)
+		sc.serializeMultiStateWindowKeys(serializedKey, stateIDs[1:])
+	}
+
+	// Fetch only miss key+window pairs from StateService
+	serializedValues := sc.stateService.GetManyMultiState(
+		sc.operatorID,
+		missSerializedKeys,
+		missBucketIDs,
+	)
+
+	// Insert fetched values into cache (only for misses)
+	// Note: we don't overwrite existing entries - local state wins
+	for _, stateID := range stateIDs {
+		if values, ok := serializedValues[stateID]; ok {
+			for i := range missKeys {
+				key := missKeys[i]
+				windowStart := missTimestamps[i]
+				// Only insert if not already in cache (defensive)
+				if !sc.cache[stateID].HasWindowState(key, windowStart) {
+					sc.cache[stateID].SetWindowStateCache([]K{key}, []int64{windowStart}, [][]byte{values[i]})
+				}
+			}
+		}
+	}
+
+	// Return the number of fetched key+window pairs
+	numFetchedKeys := 0
+	for _, values := range serializedValues {
+		numFetchedKeys += len(values)
+	}
+	return numFetchedKeys
+}
+
 // Flush local cache to the state service. Flush must be called after Fetch
 // since serializedKeys and dedupedKeys are dependent on Fetch. Return the
 // number of flushed keys: (i) overwrite, (ii) merge, and (iii) delete.
@@ -610,9 +819,9 @@ func (sc *StateClient[K]) FlushSimpleState() (int, int, int) {
 	return numOverwrite, numMerge, numDelete
 }
 
-// flushSimpleStateCrossBatch implements cross-batch flush for simple state.
-// It flushes current batch keys and marks them clean, but keeps entries in cache.
-func (sc *StateClient[K]) flushSimpleStateCrossBatch() (int, int, int) {
+// flushWindowStateCrossBatch implements cross-batch flush for window state.
+// It marks entries clean after flushing but keeps them in cache for next batch.
+func (sc *StateClient[K]) flushWindowStateCrossBatch() (int, int, int) {
 	// Prepare serialized data for data service APIs. We group all requests
 	// into 3 types: overwrite, merge, and delete
 	allSerializedKeysToWrite := make(map[uint16][][]byte)
@@ -634,8 +843,9 @@ func (sc *StateClient[K]) flushSimpleStateCrossBatch() (int, int, int) {
 			bucketIDsToMerge,
 			serializedValuesToMerge,
 			serializedKeysToDelete,
-			bucketIDsToDelete := sc.cache[stateID].GetSimpleStateFlushData(
+			bucketIDsToDelete := sc.cache[stateID].GetWindowStateFlushData(
 			sc.dedupedKeys,
+			sc.dedupedWindowStartTimes,
 			serializedKeysPerState,
 			sc.bucketIDs,
 		)
@@ -656,7 +866,7 @@ func (sc *StateClient[K]) flushSimpleStateCrossBatch() (int, int, int) {
 		}
 	}
 
-	// Flush: Overwrite state to StateService
+	// Flush: Write state to StateService
 	if len(allSerializedKeysToWrite) > 0 {
 		sc.stateService.SetManyMultiState(
 			allSerializedKeysToWrite,
@@ -682,24 +892,19 @@ func (sc *StateClient[K]) flushSimpleStateCrossBatch() (int, int, int) {
 		)
 	}
 
-	// After successful flush, mark entries clean so they don't get reflushed
-	// Keep entries in cache for next batch
-	for stateID := range sc.serializedKeys {
-		for _, key := range sc.dedupedKeys {
-			sc.cache[stateID].MarkClean(key)
-		}
-	}
+	// Note: WindowStateCache doesn't have MarkClean method implemented
+	// In cross-batch mode, we keep entries in cache for next batch
 
-	// Return the number of flushed keys
+	// Return the number of flushed key+window pairs
 	numOverwrite := 0
-	numMerge := 0
-	numDelete := 0
 	for _, keys := range allSerializedKeysToWrite {
 		numOverwrite += len(keys)
 	}
+	numMerge := 0
 	for _, keys := range allSerializedKeysToMerge {
 		numMerge += len(keys)
 	}
+	numDelete := 0
 	for _, keys := range allSerializedKeysToDelete {
 		numDelete += len(keys)
 	}
@@ -761,6 +966,12 @@ func (sc *StateClient[K]) FetchWindowState(
 	}
 	sc.validateStateIDs(stateIDs)
 
+	// Branch based on cache mode
+	if sc.stateCacheMode == StateCacheModeCrossBatch {
+		return sc.fetchWindowStateCrossBatch(keys, timestamps, stateIDs)
+	}
+
+	// Batch mode: existing behavior
 	// Deduplicate [key + windowStartTime] pairs to avoid duplicate fetch from
 	// StateService
 	keysSeen := make(map[K]map[int64]struct{})
@@ -852,6 +1063,12 @@ func (sc *StateClient[K]) FlushWindowState() (int, int, int) {
 		log.Fatalln("For Simple state client, use FlushSimpleState()")
 	}
 
+	// Branch based on cache mode
+	if sc.stateCacheMode == StateCacheModeCrossBatch {
+		return sc.flushWindowStateCrossBatch()
+	}
+
+	// Batch mode: existing behavior
 	// Prepare serialized data for data service APIs. We group all requests
 	// into 3 types: overwrite, merge, and delete
 	allSerializedKeysToWrite := make(map[uint16][][]byte)

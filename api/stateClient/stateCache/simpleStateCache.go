@@ -177,10 +177,16 @@ func (s *SimpleStateCache[K, V]) HasSimpleState(key K) bool {
 }
 
 func (s *SimpleStateCache[K, V]) PutSimpleState(key K, value any) {
+	if s.cache == nil {
+		s.cache = make(map[K]V)
+	}
 	s.cache[key] = value.(V)
 }
 
 func (s *SimpleStateCache[K, V]) PutSimpleStateFromSerialized(key K, serializedValue []byte) {
+	if s.cache == nil {
+		s.cache = make(map[K]V)
+	}
 	s.cache[key] = s.deserializeValue(serializedValue)
 }
 
@@ -222,4 +228,9 @@ func (s *SimpleStateCache[K, V]) GetWindowState(
 ) any {
 	log.Fatalln("GetWindowState not implemented")
 	return nil
+}
+
+func (s *SimpleStateCache[K, V]) HasWindowState(key K, windowStart int64) bool {
+	log.Fatalln("HasWindowState not implemented for SimpleStateCache")
+	return false
 }

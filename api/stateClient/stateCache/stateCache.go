@@ -90,6 +90,7 @@ type StateCache[K comparable] interface {
 	GetWindowState(K, int64) any
 
 	HasSimpleState(key K) bool
+	HasWindowState(key K, windowStart int64) bool
 	PutSimpleState(key K, value any)
 	PutSimpleStateFromSerialized(key K, serializedValue []byte)
 	DeleteSimpleState(key K)
