@@ -178,3 +178,26 @@ func (sm *StatefulMapper[IN, OUT, K, V]) InputTupleType1() IN {
 func (sm *StatefulMapper[IN, OUT, K, V]) OutputTupleType1() OUT {
 	panic("Uninvokable: this is for compile time check")
 }
+
+// Prefetch triggers async state fetch for next batch
+func (sm *StatefulMapper[IN, OUT, K, V]) Prefetch() {
+	// Peek at next batch (non-blocking)
+	nextBatch, _ := sm.Supplier.PeekWorkUnit()
+	if nextBatch == nil {
+		return
+	}
+
+	// Extract keys from next batch
+	batch, ok := nextBatch.(*buffer.Batch[IN])
+	if !ok {
+		return
+	}
+
+	keys := make([]K, batch.TotalNumRecords)
+	for i, record := range batch.Records[0:batch.TotalNumRecords] {
+		keys[i] = sm.KeyAssigner.GetKey(record)
+	}
+
+	// Fetch state - cross-batch cache will handle hit/miss automatically
+	sm.StateClient.FetchSimpleState(keys, []uint16{sm.StateID})
+}

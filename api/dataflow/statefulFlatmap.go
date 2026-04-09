@@ -131,3 +131,23 @@ func (sfm *StatefulFlatmap[IN, OUT, K, V]) InputTupleType1() IN {
 func (sfm *StatefulFlatmap[IN, OUT, K, V]) OutputTupleType1() OUT {
 	panic("Uninvokable: this is for compile time check")
 }
+
+// Prefetch triggers async state fetch for next batch
+func (sfm *StatefulFlatmap[IN, OUT, K, V]) Prefetch() {
+	nextBatch, _ := sfm.Supplier.PeekWorkUnit()
+	if nextBatch == nil {
+		return
+	}
+
+	batch, ok := nextBatch.(*buffer.Batch[IN])
+	if !ok {
+		return
+	}
+
+	keys := make([]K, batch.TotalNumRecords)
+	for i, record := range batch.Records[0:batch.TotalNumRecords] {
+		keys[i] = sfm.KeyAssigner.GetKey(record)
+	}
+
+	sfm.StateClient.FetchSimpleState(keys, []uint16{sfm.StateID})
+}

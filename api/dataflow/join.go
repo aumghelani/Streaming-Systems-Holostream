@@ -140,6 +140,41 @@ func (j *Join[OUT, IN1, IN2, K, V1, V2]) OutputTupleType1() OUT {
 	panic("Uninvokable: this is for compile time check")
 }
 
+// Prefetch triggers async state fetch for next batch
+func (j *Join[OUT, IN1, IN2, K, V1, V2]) Prefetch() {
+	// Peek at next batch
+	nextBatch, subSupplierName := j.Supplier.PeekWorkUnit()
+	if nextBatch == nil {
+		return
+	}
+
+	// Determine which keyAssigner and stateIDs based on which upstream
+	var keys []K
+	switch subSupplierName {
+	case j.UpstreamName1:
+		batch, ok := nextBatch.(*buffer.Batch[IN1])
+		if !ok {
+			return
+		}
+		keys = make([]K, batch.TotalNumRecords)
+		for i, record := range batch.Records[0:batch.TotalNumRecords] {
+			keys[i] = j.KeyAssigner1.GetKey(record)
+		}
+		j.StateClient.FetchSimpleState(keys, []uint16{j.StateID1, j.StateID2})
+
+	case j.UpstreamName2:
+		batch, ok := nextBatch.(*buffer.Batch[IN2])
+		if !ok {
+			return
+		}
+		keys = make([]K, batch.TotalNumRecords)
+		for i, record := range batch.Records[0:batch.TotalNumRecords] {
+			keys[i] = j.KeyAssigner2.GetKey(record)
+		}
+		j.StateClient.FetchSimpleState(keys, []uint16{j.StateID1, j.StateID2})
+	}
+}
+
 /******************************************************************************
 							Utils for Join operator
 ******************************************************************************/

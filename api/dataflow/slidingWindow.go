@@ -522,3 +522,25 @@ func GetPaneStartTime(
 	// each pane has length of slide
 	return timestamp - (timestamp % slide.Nanoseconds())
 }
+
+// Prefetch triggers async state fetch for next batch
+func (sw *SlidingWindow[IN, OUT, K, V]) Prefetch() {
+	nextBatch, _ := sw.Supplier.PeekWorkUnit()
+	if nextBatch == nil {
+		return
+	}
+
+	batch, ok := nextBatch.(*buffer.Batch[IN])
+	if !ok {
+		return
+	}
+
+	keys := make([]K, batch.TotalNumRecords)
+	paneStarts := make([]int64, batch.TotalNumRecords)
+	for i, record := range batch.Records[0:batch.TotalNumRecords] {
+		keys[i] = sw.KeyAssigner.GetKey(record)
+		paneStarts[i] = GetPaneStartTime(record.GetTimestamp(), sw.Slide)
+	}
+
+	sw.StateClient.FetchWindowState(keys, paneStarts, []uint16{sw.StateID})
+}

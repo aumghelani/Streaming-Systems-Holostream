@@ -449,3 +449,37 @@ func processBatchCustomWindowJoin[IN tuple.Tuple, K comparable, V1 stateType.Sta
 		sc.FlushSimpleState()
 	}
 }
+
+// Prefetch triggers async state fetch for next batch
+func (w *CustomWindowJoin[OUT, IN1, IN2, K, V1, V2]) Prefetch() {
+	nextBatch, subSupplierName := w.Supplier.PeekWorkUnit()
+	if nextBatch == nil {
+		return
+	}
+
+	var keys []K
+	switch subSupplierName {
+	case w.UpstreamName1:
+		batch, ok := nextBatch.(*buffer.Batch[IN1])
+		if !ok {
+			return
+		}
+		keys = make([]K, batch.TotalNumRecords)
+		for i, record := range batch.Records[0:batch.TotalNumRecords] {
+			keys[i] = w.KeyAssigner1.GetKey(record)
+		}
+	case w.UpstreamName2:
+		batch, ok := nextBatch.(*buffer.Batch[IN2])
+		if !ok {
+			return
+		}
+		keys = make([]K, batch.TotalNumRecords)
+		for i, record := range batch.Records[0:batch.TotalNumRecords] {
+			keys[i] = w.KeyAssigner2.GetKey(record)
+		}
+	default:
+		return
+	}
+
+	w.StateClient.FetchSimpleState(keys, []uint16{w.StateID1, w.StateID2})
+}

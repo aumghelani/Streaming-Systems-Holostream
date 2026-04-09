@@ -438,3 +438,25 @@ func (w *TumblingWindowIndex[K]) GetWindowsToBeFired(
 
 	return keys, timestamps
 }
+
+// Prefetch triggers async state fetch for next batch
+func (tw *TumblingWindow[IN, OUT, K, V]) Prefetch() {
+	nextBatch, _ := tw.Supplier.PeekWorkUnit()
+	if nextBatch == nil {
+		return
+	}
+
+	batch, ok := nextBatch.(*buffer.Batch[IN])
+	if !ok {
+		return
+	}
+
+	keys := make([]K, batch.TotalNumRecords)
+	windowStarts := make([]int64, batch.TotalNumRecords)
+	for i, record := range batch.Records[0:batch.TotalNumRecords] {
+		keys[i] = tw.KeyAssigner.GetKey(record)
+		windowStarts[i] = tw.getWindowStartTime(record.GetTimestamp())
+	}
+
+	tw.StateClient.FetchWindowState(keys, windowStarts, []uint16{tw.StateID})
+}
