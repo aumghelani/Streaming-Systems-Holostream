@@ -21,7 +21,7 @@ type StateCache[K comparable] interface {
 	// Setup at task placement time. Input: if allow incremental serialization
 	// at state flush (this is only needed for ListState with append-only),
 	// cache size limit, and cache eviction policy
-	Setup(bool, int, string)
+	Setup(bool, int64, string)
 
 	// Clear the cache: reset the cache map to nil.
 	// We adopt per-batch cache. CleanUp() is used to clear the cache before
@@ -100,6 +100,9 @@ type StateCacheBase[V stateType.StateType] struct {
 	// append-only, we only serialize the newly appended values for flush.
 	allowIncrementalSerialization bool
 
+	// cache size limit (in terms of unique keys/ k-v pairs)
+	cacheSize int64
+
 	// Cache eviction policy: "random" or "lru"
 	cachePolicy string
 
@@ -119,7 +122,7 @@ func newStateCacheBase[V stateType.StateType]() *StateCacheBase[V] {
 ******************************************************************************/
 
 // Setup at runtime (task placement time) - init codec
-func (s *StateCacheBase[V]) setup(allowIncSerialization bool, cachePolicy string) {
+func (s *StateCacheBase[V]) setup(allowIncSerialization bool, cacheSize int64, cachePolicy string) {
 
 	var v V
 	v = v.New().(V)
@@ -128,6 +131,7 @@ func (s *StateCacheBase[V]) setup(allowIncSerialization bool, cachePolicy string
 	s.valueSizer = v.GetTupleSizer()
 	s.allowIncrementalSerialization = allowIncSerialization
 	s.cachePolicy = cachePolicy
+	s.cacheSize = cacheSize
 }
 
 // Allocate a new state value and deserialize the serializedValue into it.

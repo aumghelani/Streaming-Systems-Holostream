@@ -85,7 +85,7 @@ type Configuration struct {
 	DisableStateCache bool `yaml:"DisableStateCache"`
 
 	// Size of the state cache per stateID in number of k-v pairs
-	CacheSize int `yaml:"CacheSize"`
+	CacheSize int64 `yaml:"CacheSize"`
 
 	// Policy by which cache will be evicted: "random", "lru"
 	// random or least recently used
