@@ -12,8 +12,6 @@ type SimpleStateCache[K comparable, V stateType.StateType] struct {
 	*StateCacheBase[V]
 
 	cache map[K]V
-
-	cacheSize int
 }
 
 var _ StateCache[any] = (*SimpleStateCache[any, stateType.StateType])(
@@ -32,9 +30,8 @@ func NewSimpleStateCache[K comparable, V stateType.StateType]() *SimpleStateCach
 ******************************************************************************/
 
 // Setup at runtime (task placement time) - init codec
-func (s *SimpleStateCache[K, V]) Setup(allowIncSerialization bool, cacheSize int, cachePolicy string) {
-	s.setup(allowIncSerialization, cachePolicy)
-	s.cacheSize = cacheSize
+func (s *SimpleStateCache[K, V]) Setup(allowIncSerialization bool, cacheSize int64, cachePolicy string) {
+	s.setup(allowIncSerialization, cacheSize, cachePolicy)
 }
 
 // Clear the cache
@@ -63,21 +60,36 @@ func (s *SimpleStateCache[K, V]) SetSimpleStateCache(
 		s.cache = make(map[K]V)
 	}
 
-	// We are assuming that the cache will always be big enough to hold max keys in input batch
-	removable_keys := []K{}
+	// Keys present in cache but not in input batch
+	removableKeys := []K{}
 	for cachedKey := range s.cache {
 		if !slices.Contains(keys, cachedKey) {
-			removable_keys = append(removable_keys, cachedKey)
+			removableKeys = append(removableKeys, cachedKey)
 		}
 	}
 
+	s2 := rand.NewPCG(rand.Uint64(), rand.Uint64())
+	r2 := rand.New(s2)
+
 	for i, key := range keys {
-		if _, exists := s.cache[key]; !exists && len(s.cache) >= s.cacheSize {
-			if len(removable_keys) > 0 {
-				randomIdx := rand.IntN(len(removable_keys))
-				evictedKey := removable_keys[randomIdx]
+		if _, exists := s.cache[key]; !exists && int64(len(s.cache)+1) > s.StateCacheBase.cacheSize {
+			if len(removableKeys) > 0 {
+				var selectedIdx int
+				var evictedKey K
+				switch s.StateCacheBase.cachePolicy {
+				case "random":
+					selectedIdx = r2.IntN(len(removableKeys))
+					evictedKey = removableKeys[selectedIdx]
+				// TODO: Add LRU and other policies in future
+				default:
+					// random eviction is the default policy
+					selectedIdx = r2.IntN(len(removableKeys))
+					evictedKey = removableKeys[selectedIdx]
+				}
 				delete(s.cache, evictedKey)
-				removable_keys = append(removable_keys[:randomIdx], removable_keys[randomIdx+1:]...)
+				removableKeys = append(
+					removableKeys[:selectedIdx],
+					removableKeys[selectedIdx+1:]...)
 			}
 		}
 

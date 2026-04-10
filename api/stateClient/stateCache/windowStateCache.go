@@ -32,9 +32,8 @@ func NewWindowStateCache[K comparable, V stateType.StateType]() *WindowStateCach
 ******************************************************************************/
 
 // Setup at runtime (task placement time) - init codec
-func (s *WindowStateCache[K, V]) Setup(allowIncSerialization bool, cacheSize int, cachePolicy string) {
-	s.StateCacheBase.setup(allowIncSerialization, cachePolicy)
-	s.cacheSize = cacheSize
+func (s *WindowStateCache[K, V]) Setup(allowIncSerialization bool, cacheSize int64, cachePolicy string) {
+	s.StateCacheBase.setup(allowIncSerialization, cacheSize, cachePolicy)
 }
 
 // Clear the cache
@@ -60,6 +59,7 @@ func (s *WindowStateCache[K, V]) SetWindowStateCache(
 		s.cache = make(map[K]map[int64]V)
 	}
 
+	// Keys present in cache but not in input batch
 	removableKeys := []K{}
 	for cachedKey := range s.cache {
 		if !slices.Contains(keys, cachedKey) {
@@ -68,12 +68,24 @@ func (s *WindowStateCache[K, V]) SetWindowStateCache(
 	}
 
 	for i, key := range keys {
-		if _, exists := s.cache[key]; !exists && len(s.cache) >= s.cacheSize {
+		if _, exists := s.cache[key]; !exists && len(s.cache)+1 > s.cacheSize {
 			if len(removableKeys) > 0 {
-				randomIdx := rand.IntN(len(removableKeys))
-				evictedKey := removableKeys[randomIdx]
+				var selectedIdx int
+				var evictedKey K
+				switch s.StateCacheBase.cachePolicy {
+				case "random":
+					selectedIdx = rand.IntN(len(removableKeys))
+					evictedKey = removableKeys[selectedIdx]
+				// TODO: Add LRU and other policies in future
+				default:
+					// random eviction is the default policy
+					selectedIdx = rand.IntN(len(removableKeys))
+					evictedKey = removableKeys[selectedIdx]
+				}
 				delete(s.cache, evictedKey)
-				removableKeys = append(removableKeys[:randomIdx], removableKeys[randomIdx+1:]...)
+				removableKeys = append(
+					removableKeys[:selectedIdx],
+					removableKeys[selectedIdx+1:]...)
 			}
 		}
 
