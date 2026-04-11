@@ -20,6 +20,18 @@ func newCrossBatchSimpleStateClient() (*StateClient[int64], uint16) {
 	return sc, stateID
 }
 
+func newCrossBatchMultiSimpleStateClient() (*StateClient[int64], uint16, uint16) {
+	config := configuration.Default()
+	config.StateBackendType = "memory"
+	config.StateCacheMode = string(StateCacheModeCrossBatch)
+
+	sc := NewStateClient[int64](SimpleStateClient)
+	stateID1 := RegisterState[*stateType.ValueState[*tuple.Tuple1[int64]]](sc)
+	stateID2 := RegisterState[*stateType.ValueState[*tuple.Tuple1[int64]]](sc)
+	sc.Setup(1, state.NewStateService(config), config)
+	return sc, stateID1, stateID2
+}
+
 func newCrossBatchWindowStateClient() (*StateClient[int64], uint16) {
 	config := configuration.Default()
 	config.StateBackendType = "memory"
@@ -80,6 +92,47 @@ func TestCrossBatchSimpleStateEvictsDeletedKeys(t *testing.T) {
 	}
 	if !sc.cache[stateID].HasSimpleState(2) {
 		t.Fatalf("expected retained key to remain in cross-batch cache")
+	}
+}
+
+func TestCrossBatchSimpleFetchMissesWhenAnyRequestedStateMissing(t *testing.T) {
+	sc, stateID1, stateID2 := newCrossBatchMultiSimpleStateClient()
+	stateIDs := []uint16{stateID1, stateID2}
+
+	if fetched := sc.FetchSimpleState([]int64{1}, stateIDs); fetched != 2 {
+		t.Fatalf("expected cold fetch for both simple states, got %d", fetched)
+	}
+
+	state1 := sc.GetSimpleState(stateID1, 1).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state2 := sc.GetSimpleState(stateID2, 1).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state1.Set(tuple.NewTuple1(int64(11)))
+	state2.Set(tuple.NewTuple1(int64(22)))
+	sc.FlushSimpleState()
+
+	sc.cache[stateID2].DeleteSimpleState(1)
+	if !sc.cache[stateID1].HasSimpleState(1) {
+		t.Fatalf("expected first state to remain cached")
+	}
+	if sc.cache[stateID2].HasSimpleState(1) {
+		t.Fatalf("expected second state to be removed from cache for asymmetric miss test")
+	}
+
+	if fetched := sc.FetchSimpleState([]int64{1}, stateIDs); fetched != 2 {
+		t.Fatalf("expected refetch for key when one requested state is missing, got %d", fetched)
+	}
+
+	state1 = sc.GetSimpleState(stateID1, 1).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state2 = sc.GetSimpleState(stateID2, 1).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state1Val, ok1 := state1.Get()
+	state2Val, ok2 := state2.Get()
+	if !ok1 || state1Val.V1 != 11 {
+		t.Fatalf("expected first state to remain available with value 11, got ok=%v value=%v", ok1, state1Val)
+	}
+	if !ok2 || state2Val.V1 != 22 {
+		t.Fatalf("expected second state to be repopulated with value 22, got ok=%v value=%v", ok2, state2Val)
+	}
+	if !sc.cache[stateID2].HasSimpleState(1) {
+		t.Fatalf("expected missing second state to be restored in cache")
 	}
 }
 
