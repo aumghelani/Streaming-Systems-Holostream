@@ -587,6 +587,14 @@ func (sc *StateClient[K]) flushSimpleStateCrossBatch() (int, int, int) {
 	// Keep entries in cache for next batch
 	for stateID := range sc.serializedKeys {
 		for _, key := range sc.dedupedKeys {
+			stateVal, ok := sc.cache[stateID].GetSimpleState(key).(stateType.StateType)
+			if !ok {
+				log.Fatalf("failed to inspect simple state for key cleanup")
+			}
+			if stateVal.IsDeleted() {
+				sc.cache[stateID].DeleteSimpleState(key)
+				continue
+			}
 			sc.cache[stateID].MarkClean(key)
 		}
 	}
@@ -706,7 +714,11 @@ func (sc *StateClient[K]) fetchWindowStateCrossBatch(keys []K, timestamps []int6
 				windowStart := missTimestamps[i]
 				// Only insert if not already in cache (defensive)
 				if !sc.cache[stateID].HasWindowState(key, windowStart) {
-					sc.cache[stateID].SetWindowStateCache([]K{key}, []int64{windowStart}, [][]byte{values[i]})
+					sc.cache[stateID].PutWindowStateFromSerialized(
+						key,
+						windowStart,
+						values[i],
+					)
 				}
 			}
 		}

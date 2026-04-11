@@ -192,6 +192,20 @@ func (s *WindowStateCache[K, V]) GetWindowState(
 	return nil
 }
 
+func (s *WindowStateCache[K, V]) PutWindowStateFromSerialized(
+	key K,
+	windowStart int64,
+	serializedValue []byte,
+) {
+	if s.cache == nil {
+		s.cache = make(map[K]map[int64]V)
+	}
+	if _, ok := s.cache[key]; !ok {
+		s.cache[key] = make(map[int64]V)
+	}
+	s.cache[key][windowStart] = s.deserializeValue(serializedValue)
+}
+
 /******************************************************************************
 				  Dummy API implementation for SimpleStateCache
 ******************************************************************************/

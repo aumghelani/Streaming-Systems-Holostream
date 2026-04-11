@@ -230,6 +230,14 @@ func (s *SimpleStateCache[K, V]) GetWindowState(
 	return nil
 }
 
+func (s *SimpleStateCache[K, V]) PutWindowStateFromSerialized(
+	key K,
+	windowStart int64,
+	serializedValue []byte,
+) {
+	log.Fatalln("PutWindowStateFromSerialized not implemented")
+}
+
 func (s *SimpleStateCache[K, V]) HasWindowState(key K, windowStart int64) bool {
 	log.Fatalln("HasWindowState not implemented for SimpleStateCache")
 	return false

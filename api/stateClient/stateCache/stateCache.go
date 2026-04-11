@@ -65,6 +65,7 @@ type StateCache[K comparable] interface {
 
 	// Set cache with pre-fetched serialized values.
 	SetWindowStateCache([]K, []int64, [][]byte)
+	PutWindowStateFromSerialized(K, int64, []byte)
 
 	// Identify state in the cache that needs to be flushed to StateService
 	// (updated since last fetch). This includes both updated states and states
