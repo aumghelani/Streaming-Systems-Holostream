@@ -454,9 +454,17 @@ func (sc *StateClient[K]) fetchSimpleStateCrossBatch(keys []K, stateIDs []uint16
 		// Serialize the key for multi-state operators
 		sc.serializeMultiStateKeys(serializedKey, stateIDs[1:])
 
-		// Check if key is already in cache for the first state
-		// If yes, it's a hit - skip fetching. If no, it's a miss.
-		if !sc.cache[stateID].HasSimpleState(key) {
+		// Treat key as cache miss if any requested state is missing. Otherwise a
+		// multi-state simple operator could skip fetch and later fail on missing
+		// state entries for non-primary state IDs.
+		keyMissing := false
+		for _, stateID := range stateIDs {
+			if !sc.cache[stateID].HasSimpleState(key) {
+				keyMissing = true
+				break
+			}
+		}
+		if keyMissing {
 			missKeys = append(missKeys, key)
 			missIdxs = append(missIdxs, i)
 		}
@@ -480,7 +488,15 @@ func (sc *StateClient[K]) fetchSimpleStateCrossBatch(keys []K, stateIDs []uint16
 		serializedKey, bucketId := sc.encodeSimpleKey(key, stateID)
 		missBucketIDs = append(missBucketIDs, bucketId)
 		missSerializedKeys[stateID] = append(missSerializedKeys[stateID], serializedKey)
-		sc.serializeMultiStateKeys(serializedKey, stateIDs[1:])
+		for _, stateID := range stateIDs[1:] {
+			serializedKeyCopy := make([]byte, len(serializedKey))
+			copy(serializedKeyCopy, serializedKey)
+			sc.encodeStateID(serializedKeyCopy, stateID)
+			missSerializedKeys[stateID] = append(
+				missSerializedKeys[stateID],
+				serializedKeyCopy,
+			)
+		}
 	}
 
 	// Fetch only miss keys from StateService
@@ -494,7 +510,8 @@ func (sc *StateClient[K]) fetchSimpleStateCrossBatch(keys []K, stateIDs []uint16
 	// Note: we don't overwrite existing entries - local state wins
 	for _, stateID := range stateIDs {
 		if values, ok := serializedValues[stateID]; ok {
-			for i, key := range missKeys {
+			for i := range values {
+				key := missKeys[i]
 				// Only insert if not already in cache (defensive)
 				if !sc.cache[stateID].HasSimpleState(key) {
 					sc.cache[stateID].PutSimpleStateFromSerialized(key, values[i])
