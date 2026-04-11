@@ -206,6 +206,30 @@ func (s *WindowStateCache[K, V]) PutWindowStateFromSerialized(
 	s.cache[key][windowStart] = s.deserializeValue(serializedValue)
 }
 
+func (s *WindowStateCache[K, V]) DeleteWindowState(key K, windowStart int64) {
+	if s.cache == nil {
+		return
+	}
+	windows, ok := s.cache[key]
+	if !ok {
+		return
+	}
+	delete(windows, windowStart)
+	if len(windows) == 0 {
+		delete(s.cache, key)
+	}
+}
+
+func (s *WindowStateCache[K, V]) MarkWindowStateClean(key K, windowStart int64) {
+	if windows, ok := s.cache[key]; ok {
+		if val, ok := windows[windowStart]; ok {
+			val.MarkClean()
+			return
+		}
+	}
+	log.Fatalln("MarkWindowStateClean called for missing window state")
+}
+
 /******************************************************************************
 				  Dummy API implementation for SimpleStateCache
 ******************************************************************************/

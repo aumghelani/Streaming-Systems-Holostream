@@ -200,6 +200,14 @@ func (s *SimpleStateCache[K, V]) MarkClean(key K) {
 	}
 }
 
+func (s *SimpleStateCache[K, V]) DeleteWindowState(key K, windowStart int64) {
+	log.Fatalln("DeleteWindowState not implemented for SimpleStateCache")
+}
+
+func (s *SimpleStateCache[K, V]) MarkWindowStateClean(key K, windowStart int64) {
+	log.Fatalln("MarkWindowStateClean not implemented for SimpleStateCache")
+}
+
 /******************************************************************************
 				  Dummy API implementation for WindowStateCache
 ******************************************************************************/

@@ -96,6 +96,8 @@ type StateCache[K comparable] interface {
 	PutSimpleStateFromSerialized(key K, serializedValue []byte)
 	DeleteSimpleState(key K)
 	MarkClean(key K)
+	DeleteWindowState(key K, windowStart int64)
+	MarkWindowStateClean(key K, windowStart int64)
 }
 
 // Common struct for both SimpleStateCache and WindowStateCache.

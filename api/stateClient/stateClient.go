@@ -667,9 +667,17 @@ func (sc *StateClient[K]) fetchWindowStateCrossBatch(keys []K, timestamps []int6
 		// Serialize the key for multi-state operators
 		sc.serializeMultiStateWindowKeys(serializedKey, stateIDs[1:])
 
-		// Check if key+window is already in cache for the first state
-		// If yes, it's a hit - skip fetching. If no, it's a miss.
-		if !sc.cache[stateID].HasWindowState(key, windowStart) {
+		// Treat pair as cache miss if any requested state is missing. Otherwise a
+		// multi-state window operator could skip fetch and later fail on missing
+		// state entries for non-primary state IDs.
+		pairMissing := false
+		for _, stateID := range stateIDs {
+			if !sc.cache[stateID].HasWindowState(key, windowStart) {
+				pairMissing = true
+				break
+			}
+		}
+		if pairMissing {
 			missKeys = append(missKeys, key)
 			missTimestamps = append(missTimestamps, windowStart)
 			missIdxs = append(missIdxs, i)
@@ -695,7 +703,15 @@ func (sc *StateClient[K]) fetchWindowStateCrossBatch(keys []K, timestamps []int6
 		serializedKey, bucketId := sc.encodeWindowKey(key, windowStart, stateID)
 		missBucketIDs = append(missBucketIDs, bucketId)
 		missSerializedKeys[stateID] = append(missSerializedKeys[stateID], serializedKey)
-		sc.serializeMultiStateWindowKeys(serializedKey, stateIDs[1:])
+		for _, stateID := range stateIDs[1:] {
+			serializedKeyCopy := make([]byte, len(serializedKey))
+			copy(serializedKeyCopy, serializedKey)
+			sc.encodeStateID(serializedKeyCopy, stateID)
+			missSerializedKeys[stateID] = append(
+				missSerializedKeys[stateID],
+				serializedKeyCopy,
+			)
+		}
 	}
 
 	// Fetch only miss key+window pairs from StateService
@@ -709,7 +725,7 @@ func (sc *StateClient[K]) fetchWindowStateCrossBatch(keys []K, timestamps []int6
 	// Note: we don't overwrite existing entries - local state wins
 	for _, stateID := range stateIDs {
 		if values, ok := serializedValues[stateID]; ok {
-			for i := range missKeys {
+			for i := range values {
 				key := missKeys[i]
 				windowStart := missTimestamps[i]
 				// Only insert if not already in cache (defensive)
@@ -904,8 +920,25 @@ func (sc *StateClient[K]) flushWindowStateCrossBatch() (int, int, int) {
 		)
 	}
 
-	// Note: WindowStateCache doesn't have MarkClean method implemented
-	// In cross-batch mode, we keep entries in cache for next batch
+	// After successful flush, mark retained entries clean and evict deletions so
+	// next-batch cache hits observe the same semantics as simple state.
+	for stateID := range sc.serializedKeys {
+		for i, key := range sc.dedupedKeys {
+			windowStart := sc.dedupedWindowStartTimes[i]
+			if !sc.cache[stateID].HasWindowState(key, windowStart) {
+				continue
+			}
+			stateVal, ok := sc.cache[stateID].GetWindowState(key, windowStart).(stateType.StateType)
+			if !ok {
+				log.Fatalf("failed to inspect window state for cleanup")
+			}
+			if stateVal.IsDeleted() {
+				sc.cache[stateID].DeleteWindowState(key, windowStart)
+				continue
+			}
+			sc.cache[stateID].MarkWindowStateClean(key, windowStart)
+		}
+	}
 
 	// Return the number of flushed key+window pairs
 	numOverwrite := 0
