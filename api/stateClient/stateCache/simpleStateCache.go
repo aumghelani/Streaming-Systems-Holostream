@@ -4,6 +4,7 @@ import (
 	"log"
 	"math/rand/v2"
 	"slices"
+	"container/list"
 
 	"github.com/CS-551/HoloStream/api/stateClient/stateType"
 )
@@ -12,6 +13,9 @@ type SimpleStateCache[K comparable, V stateType.StateType] struct {
 	*StateCacheBase[V]
 
 	cache map[K]V
+
+	evictionList *list.List
+	//listElements map[K]*list.Element
 }
 
 var _ StateCache[any] = (*SimpleStateCache[any, stateType.StateType])(
@@ -22,6 +26,7 @@ var _ StateCache[any] = (*SimpleStateCache[any, stateType.StateType])(
 func NewSimpleStateCache[K comparable, V stateType.StateType]() *SimpleStateCache[K, V] {
 	return &SimpleStateCache[K, V]{
 		StateCacheBase: newStateCacheBase[V](),
+		evictionList: list.New(),
 	}
 }
 
@@ -81,11 +86,18 @@ func (s *SimpleStateCache[K, V]) SetSimpleStateCache(
 					selectedIdx = r2.IntN(len(removableKeys))
 					evictedKey = removableKeys[selectedIdx]
 				// TODO: Add LRU and other policies in future
+				case "lru":
+
+					continue
 				default:
 					// random eviction is the default policy
 					selectedIdx = r2.IntN(len(removableKeys))
 					evictedKey = removableKeys[selectedIdx]
 				}
+				// before deleting keys permamently, hold a copy of the to-be-evicted keys & values 
+				evictedKeys = append(evictedKeys, evictedKey)
+				evictedVals = append(evictedVals, s.cache[evictedKey])
+
 				delete(s.cache, evictedKey)
 				removableKeys = append(
 					removableKeys[:selectedIdx],
@@ -96,6 +108,7 @@ func (s *SimpleStateCache[K, V]) SetSimpleStateCache(
 		stateVal := s.deserializeValue(serializedValues[i])
 		s.cache[key] = stateVal
 	}
+	return evictedKeys, evictedVals 	// return
 }
 
 // Identify state in the cache that needs to be flushed to StateService

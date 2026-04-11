@@ -237,8 +237,9 @@ func (s *WindowStateCache[K, V]) GetWindowState(
 func (s *WindowStateCache[K, V]) SetSimpleStateCache(
 	keys []K,
 	serializedValues [][]byte,
-) {
+) ([]K, []any) {  // added return keys & values slices
 	log.Fatalln("SetSimpleStateCache not implemented")
+	return nil, nil
 }
 
 func (s *WindowStateCache[K, V]) GetSimpleStateFlushData(
