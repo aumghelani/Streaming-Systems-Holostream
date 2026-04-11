@@ -227,7 +227,17 @@ func (sc *StateClient[K]) FetchSimpleState(keys []K, stateIDs []uint16) int {
 	// requested, clean up the cache for safety.
 	for stateID, stateCache := range sc.cache {
 		if values, ok := serializedValues[stateID]; ok {
-			stateCache.SetSimpleStateCache(sc.dedupedKeys, values)
+			evictedKeys, evictedVals := stateCache.SetSimpleStateCache(sc.dedupedKeys, values)
+			// 
+			if len(evictedKeys) > 0 {
+				for i, evictedKey := range evictedKeys {
+					stateVal := evictedVals[i].(stateType.StateType) //  cast val to stateType
+					serializedKey, _ := sc.encodeSimpleKey(evictedKey, stateID)
+					serializedValue := stateVal.Serialize(stateVal.GetTupleSizer(), stateVal.GetTupleEncoder()) // serialize value
+					sc.stateService.SetOne(serializedKey, serializedValue) // flush to backend
+				}
+				continue
+			}
 		} else {
 			stateCache.CleanUp()
 		}
