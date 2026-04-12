@@ -58,9 +58,13 @@ func (rs *RoundRobinSupplier) PeekWorkUnit() (buffer.WorkUnit, string) {
 	rs.Lock()
 	defer rs.Unlock()
 
+	peekIdx := rs.NextSubSupplierIdx
+
 	// Iterate through all SubSuppliers in round-robin order
 	for i := 0; i < len(rs.SubSuppliers); i++ {
-		nextSubSupplier, subSupplierName := rs.incrementNextSubSupplierIdx()
+		peekIdx = rs.nextSubSupplierIdxFrom(peekIdx)
+		subSupplierName := rs.SubSupplierList[peekIdx]
+		nextSubSupplier := rs.SubSuppliers[subSupplierName]
 
 		if nextWorkUnit, ok := nextSubSupplier.PeekWorkUnit(); ok {
 			return nextWorkUnit, subSupplierName
@@ -130,12 +134,17 @@ func (rs *RoundRobinSupplier) GetWorkUnit() (buffer.WorkUnit, string) {
 
 // Increment the next SubSupplier index in round-robin order
 func (rs *RoundRobinSupplier) incrementNextSubSupplierIdx() (SubSupplier, string) {
-	rs.NextSubSupplierIdx += 1
-	if rs.NextSubSupplierIdx >= len(rs.SubSuppliers) {
-		rs.NextSubSupplierIdx = 0
-	}
+	rs.NextSubSupplierIdx = rs.nextSubSupplierIdxFrom(rs.NextSubSupplierIdx)
 
 	subSupplierName := rs.SubSupplierList[rs.NextSubSupplierIdx]
 
 	return rs.SubSuppliers[subSupplierName], subSupplierName
+}
+
+func (rs *RoundRobinSupplier) nextSubSupplierIdxFrom(curIdx int) int {
+	nextIdx := curIdx + 1
+	if nextIdx >= len(rs.SubSuppliers) {
+		nextIdx = 0
+	}
+	return nextIdx
 }

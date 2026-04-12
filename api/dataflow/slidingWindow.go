@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/CS-551/HoloStream/api/collector"
@@ -43,6 +44,8 @@ type SlidingWindow[IN, OUT tuple.Tuple, K comparable, V stateType.StateType] str
 	// [stop-and-restart] Protect concurrent access by stop-and-restart
 	// MigrateTaskMetadata() when the task is both sender and receiver
 	metadataMigrateLock sync.Mutex
+
+	batchGeneration uint64
 }
 
 // Type validation at compile time
@@ -148,9 +151,10 @@ func (sw *SlidingWindow[IN, OUT, K, V]) ProcessBatch(
 		keys[i] = sw.KeyAssigner.GetKey(record)
 		paneStarts[i] = GetPaneStartTime(record.GetTimestamp(), sw.Slide)
 	}
+	generation := atomic.AddUint64(&sw.batchGeneration, 1)
 
 	// Fetch state to local cache
-	sw.StateClient.FetchWindowState(keys, paneStarts, []uint16{sw.StateID})
+	sw.StateClient.PrepareWindowStateBatch(keys, paneStarts, []uint16{sw.StateID}, generation)
 
 	var paneStart int64
 	var curState V
@@ -204,7 +208,7 @@ func (sw *SlidingWindow[IN, OUT, K, V]) ProcessProgressedWatermark(
 		paneStarts[i] = pane.StartTime
 		i++
 	}
-	sw.StateClient.FetchWindowState(keys, paneStarts, []uint16{sw.StateID})
+	sw.StateClient.PrepareWindowStateBatch(keys, paneStarts, []uint16{sw.StateID}, 0)
 
 	// List of panes awaiting to be removed
 	panesToRemove := make(map[stateClient.KeyAndStartTime[K]]struct{}, 0)
@@ -525,6 +529,9 @@ func GetPaneStartTime(
 
 // Prefetch triggers async state fetch for next batch
 func (sw *SlidingWindow[IN, OUT, K, V]) Prefetch() {
+	if sw.StateClient.IsCacheDisabled() || !sw.StateClient.IsCrossBatchEnabled() {
+		return
+	}
 	nextBatch, _ := sw.Supplier.PeekWorkUnit()
 	if nextBatch == nil {
 		return
@@ -542,5 +549,6 @@ func (sw *SlidingWindow[IN, OUT, K, V]) Prefetch() {
 		paneStarts[i] = GetPaneStartTime(record.GetTimestamp(), sw.Slide)
 	}
 
-	sw.StateClient.FetchWindowState(keys, paneStarts, []uint16{sw.StateID})
+	nextGeneration := atomic.LoadUint64(&sw.batchGeneration) + 1
+	sw.StateClient.PrefetchWindowStateBatch(keys, paneStarts, []uint16{sw.StateID}, nextGeneration)
 }

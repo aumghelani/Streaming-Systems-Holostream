@@ -262,3 +262,194 @@ func TestCrossBatchWindowFetchMissesWhenAnyRequestedStateMissing(t *testing.T) {
 		t.Fatalf("expected missing second state to be restored in cache")
 	}
 }
+
+func TestWindowPrefetchPrepareConsumesExactMatch(t *testing.T) {
+	sc, stateID := newCrossBatchWindowStateClient()
+
+	if fetched := sc.FetchWindowState([]int64{1, 2}, []int64{10, 20}, []uint16{stateID}); fetched != 2 {
+		t.Fatalf("expected cold fetch for backend seed, got %d", fetched)
+	}
+	state1 := sc.GetWindowState(stateID, 1, 10).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state2 := sc.GetWindowState(stateID, 2, 20).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state1.Set(tuple.NewTuple1(int64(11)))
+	state2.Set(tuple.NewTuple1(int64(22)))
+	sc.FlushWindowState()
+	sc.cache[stateID].DeleteWindowState(1, 10)
+	sc.cache[stateID].DeleteWindowState(2, 20)
+
+	sc.PrefetchWindowStateBatch([]int64{1, 2}, []int64{10, 20}, []uint16{stateID}, 1)
+	if fetched := sc.PrepareWindowStateBatch([]int64{1, 2}, []int64{10, 20}, []uint16{stateID}, 1); fetched != 2 {
+		t.Fatalf("expected prepare to consume 2 prefetched windows, got %d", fetched)
+	}
+
+	state1 = sc.GetWindowState(stateID, 1, 10).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state2 = sc.GetWindowState(stateID, 2, 20).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state1Val, ok1 := state1.Get()
+	state2Val, ok2 := state2.Get()
+	if !ok1 || state1Val.V1 != 11 {
+		t.Fatalf("expected prefetched window 1@10 value 11, got ok=%v value=%v", ok1, state1Val)
+	}
+	if !ok2 || state2Val.V1 != 22 {
+		t.Fatalf("expected prefetched window 2@20 value 22, got ok=%v value=%v", ok2, state2Val)
+	}
+
+	overwrites, merges, deletes := sc.FlushWindowState()
+	if overwrites != 0 || merges != 0 || deletes != 0 {
+		t.Fatalf("expected clean flush after consuming prefetched windows, got overwrites=%d merges=%d deletes=%d", overwrites, merges, deletes)
+	}
+}
+
+func TestWindowPrefetchDoesNotOverrideActiveFlushContext(t *testing.T) {
+	sc, stateID := newCrossBatchWindowStateClient()
+
+	if fetched := sc.FetchWindowState([]int64{1, 2}, []int64{10, 20}, []uint16{stateID}); fetched != 2 {
+		t.Fatalf("expected cold fetch for backend seed, got %d", fetched)
+	}
+	state1 := sc.GetWindowState(stateID, 1, 10).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state2 := sc.GetWindowState(stateID, 2, 20).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state1.Set(tuple.NewTuple1(int64(10)))
+	state2.Set(tuple.NewTuple1(int64(20)))
+	sc.FlushWindowState()
+
+	if fetched := sc.PrepareWindowStateBatch([]int64{1}, []int64{10}, []uint16{stateID}, 1); fetched != 0 {
+		t.Fatalf("expected cached prepare for active window batch, got %d backend fetches", fetched)
+	}
+	activeState := sc.GetWindowState(stateID, 1, 10).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	activeState.Set(tuple.NewTuple1(int64(99)))
+
+	sc.PrefetchWindowStateBatch([]int64{2}, []int64{20}, []uint16{stateID}, 2)
+	sc.cache[stateID].DeleteWindowState(2, 20)
+
+	overwrites, merges, deletes := sc.FlushWindowState()
+	if overwrites != 1 || merges != 0 || deletes != 0 {
+		t.Fatalf("expected active flush to write only window 1@10, got overwrites=%d merges=%d deletes=%d", overwrites, merges, deletes)
+	}
+
+	backendState1 := FetchDirectWindowState[*stateType.ValueState[*tuple.Tuple1[int64]]](sc, 1, 10, stateID)
+	backendVal1, ok1 := backendState1.Get()
+	if !ok1 || backendVal1.V1 != 99 {
+		t.Fatalf("expected backend window 1@10 to be updated to 99, got ok=%v value=%v", ok1, backendVal1)
+	}
+
+	if fetched := sc.PrepareWindowStateBatch([]int64{2}, []int64{20}, []uint16{stateID}, 2); fetched != 1 {
+		t.Fatalf("expected exact-match prepare to consume prefetched window 2@20, got %d", fetched)
+	}
+	preparedState := sc.GetWindowState(stateID, 2, 20).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	preparedVal, ok2 := preparedState.Get()
+	if !ok2 || preparedVal.V1 != 20 {
+		t.Fatalf("expected prefetched window 2@20 value 20, got ok=%v value=%v", ok2, preparedVal)
+	}
+}
+
+func TestWindowDeleteManyUsesActiveContext(t *testing.T) {
+	sc, stateID := newCrossBatchWindowStateClient()
+
+	if fetched := sc.PrepareWindowStateBatch([]int64{1, 2}, []int64{10, 20}, []uint16{stateID}, 0); fetched != 2 {
+		t.Fatalf("expected ad hoc prepare to fetch two windows, got %d", fetched)
+	}
+	state1 := sc.GetWindowState(stateID, 1, 10).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state2 := sc.GetWindowState(stateID, 2, 20).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state1.Set(tuple.NewTuple1(int64(11)))
+	state2.Set(tuple.NewTuple1(int64(22)))
+	sc.FlushWindowState()
+
+	if fetched := sc.PrepareWindowStateBatch([]int64{1, 2}, []int64{10, 20}, []uint16{stateID}, 0); fetched != 0 {
+		t.Fatalf("expected cached prepare for delete context, got %d", fetched)
+	}
+	pairs := map[KeyAndStartTime[int64]]struct{}{{Key: 1, StartTime: 10}: {}}
+	sc.DeleteManyAndFlush(pairs)
+
+	if sc.cache[stateID].HasWindowState(1, 10) {
+		t.Fatalf("expected deleted active-context window to be evicted from cache")
+	}
+	if !sc.cache[stateID].HasWindowState(2, 20) {
+		t.Fatalf("expected non-deleted window to remain cached")
+	}
+	deleted := FetchDirectWindowState[*stateType.ValueState[*tuple.Tuple1[int64]]](sc, 1, 10, stateID)
+	if _, ok := deleted.Get(); ok {
+		t.Fatalf("expected deleted window to be removed from backend")
+	}
+	retained := FetchDirectWindowState[*stateType.ValueState[*tuple.Tuple1[int64]]](sc, 2, 20, stateID)
+	retainedVal, ok := retained.Get()
+	if !ok || retainedVal.V1 != 22 {
+		t.Fatalf("expected non-deleted window to remain in backend with value 22, got ok=%v value=%v", ok, retainedVal)
+	}
+}
+
+func TestSimplePrefetchPrepareConsumesExactMatch(t *testing.T) {
+	sc, stateID := newCrossBatchSimpleStateClient()
+
+	if fetched := sc.FetchSimpleState([]int64{1, 2}, []uint16{stateID}); fetched != 2 {
+		t.Fatalf("expected cold fetch for backend seed, got %d", fetched)
+	}
+	state1 := sc.GetSimpleState(stateID, 1).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state2 := sc.GetSimpleState(stateID, 2).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state1.Set(tuple.NewTuple1(int64(11)))
+	state2.Set(tuple.NewTuple1(int64(22)))
+	sc.FlushSimpleState()
+	sc.cache[stateID].DeleteSimpleState(1)
+	sc.cache[stateID].DeleteSimpleState(2)
+
+	sc.PrefetchSimpleStateBatch([]int64{1, 2}, []uint16{stateID}, 1)
+	if fetched := sc.PrepareSimpleStateBatch([]int64{1, 2}, []uint16{stateID}, 1); fetched != 2 {
+		t.Fatalf("expected prepare to consume 2 prefetched values, got %d", fetched)
+	}
+
+	state1 = sc.GetSimpleState(stateID, 1).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state2 = sc.GetSimpleState(stateID, 2).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state1Val, ok1 := state1.Get()
+	state2Val, ok2 := state2.Get()
+	if !ok1 || state1Val.V1 != 11 {
+		t.Fatalf("expected prefetched key 1 value 11, got ok=%v value=%v", ok1, state1Val)
+	}
+	if !ok2 || state2Val.V1 != 22 {
+		t.Fatalf("expected prefetched key 2 value 22, got ok=%v value=%v", ok2, state2Val)
+	}
+
+	overwrites, merges, deletes := sc.FlushSimpleState()
+	if overwrites != 0 || merges != 0 || deletes != 0 {
+		t.Fatalf("expected clean flush after consuming prefetched values, got overwrites=%d merges=%d deletes=%d", overwrites, merges, deletes)
+	}
+}
+
+func TestSimplePrefetchDoesNotOverrideActiveFlushContext(t *testing.T) {
+	sc, stateID := newCrossBatchSimpleStateClient()
+
+	if fetched := sc.FetchSimpleState([]int64{1, 2}, []uint16{stateID}); fetched != 2 {
+		t.Fatalf("expected cold fetch for backend seed, got %d", fetched)
+	}
+	state1 := sc.GetSimpleState(stateID, 1).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state2 := sc.GetSimpleState(stateID, 2).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state1.Set(tuple.NewTuple1(int64(10)))
+	state2.Set(tuple.NewTuple1(int64(20)))
+	sc.FlushSimpleState()
+
+	if fetched := sc.PrepareSimpleStateBatch([]int64{1}, []uint16{stateID}, 1); fetched != 0 {
+		t.Fatalf("expected cached prepare for active batch, got %d backend fetches", fetched)
+	}
+	activeState := sc.GetSimpleState(stateID, 1).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	activeState.Set(tuple.NewTuple1(int64(99)))
+
+	sc.PrefetchSimpleStateBatch([]int64{2}, []uint16{stateID}, 2)
+	sc.cache[stateID].DeleteSimpleState(2)
+
+	overwrites, merges, deletes := sc.FlushSimpleState()
+	if overwrites != 1 || merges != 0 || deletes != 0 {
+		t.Fatalf("expected active flush to write only key 1, got overwrites=%d merges=%d deletes=%d", overwrites, merges, deletes)
+	}
+
+	backendState1 := FetchDirectSimpleState[*stateType.ValueState[*tuple.Tuple1[int64]]](sc, 1, stateID)
+	backendVal1, ok1 := backendState1.Get()
+	if !ok1 || backendVal1.V1 != 99 {
+		t.Fatalf("expected backend key 1 to be updated to 99, got ok=%v value=%v", ok1, backendVal1)
+	}
+
+	if fetched := sc.PrepareSimpleStateBatch([]int64{2}, []uint16{stateID}, 2); fetched != 1 {
+		t.Fatalf("expected exact-match prepare to consume prefetched key 2, got %d", fetched)
+	}
+	preparedState := sc.GetSimpleState(stateID, 2).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	preparedVal, ok2 := preparedState.Get()
+	if !ok2 || preparedVal.V1 != 20 {
+		t.Fatalf("expected prefetched key 2 value 20, got ok=%v value=%v", ok2, preparedVal)
+	}
+}
