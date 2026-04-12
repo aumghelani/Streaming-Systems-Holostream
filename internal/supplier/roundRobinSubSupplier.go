@@ -39,6 +39,7 @@ func (rss *RoundRobinSubSupplier[T]) Setup() {
 						Implement SubSupplier interface
 ******************************************************************************/
 
+// PeekWorkUnit returns next upstream work unit without advancing round-robin state.
 func (rss *RoundRobinSubSupplier[T]) PeekWorkUnit() (buffer.WorkUnit, bool) {
 	if len(rss.Upstreams) == 0 {
 		return nil, false

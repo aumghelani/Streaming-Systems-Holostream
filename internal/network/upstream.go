@@ -228,6 +228,7 @@ func (upstream *Upstream[T]) SupplyInputBuffer(
 	}
 }
 
+// PeekFromBufferNonblock returns next buffered work unit without dequeuing it.
 func (upstream *Upstream[T]) PeekFromBufferNonblock() (buffer.WorkUnit, bool) {
 	workUnit, ok := upstream.InputBuffer.Peek()
 	if ok {

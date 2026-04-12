@@ -76,6 +76,7 @@ func (rb *RingBuffer[T]) Enqueue(workUnit WorkUnit) bool {
 	return true
 }
 
+// Peek returns next work unit without consuming buffer state.
 func (rb *RingBuffer[T]) Peek() (WorkUnit, bool) {
 	// Check if the buffer is empty
 	count := atomic.LoadInt64(&rb.count)

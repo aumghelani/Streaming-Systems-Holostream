@@ -582,6 +582,7 @@ func (sc *StateClient[K]) fetchWindowStateCrossBatchFromContext(
 	return numFetchedKeys
 }
 
+// publishWindowPrefetchResult keeps newest window prefetch result by generation.
 func (sc *StateClient[K]) publishWindowPrefetchResult(result *windowPrefetchResult[K]) {
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
@@ -591,6 +592,7 @@ func (sc *StateClient[K]) publishWindowPrefetchResult(result *windowPrefetchResu
 	sc.prefetchedWindow = result
 }
 
+// consumeWindowPrefetchResult returns prefetched window result for exact matching batch only.
 func (sc *StateClient[K]) consumeWindowPrefetchResult(
 	ctx *windowBatchContext[K],
 ) (*windowPrefetchResult[K], bool) {
@@ -607,12 +609,14 @@ func (sc *StateClient[K]) consumeWindowPrefetchResult(
 	return result, true
 }
 
+// installActiveWindowContext binds flush to current prepared window batch.
 func (sc *StateClient[K]) installActiveWindowContext(ctx *windowBatchContext[K]) {
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
 	sc.activeWindowCtx = ctx
 }
 
+// clearActiveWindowContext clears current window batch after flush completes.
 func (sc *StateClient[K]) clearActiveWindowContext(ctx *windowBatchContext[K]) {
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
@@ -627,6 +631,7 @@ func (sc *StateClient[K]) activeWindowContext() *windowBatchContext[K] {
 	return sc.activeWindowCtx
 }
 
+// reconcileWindowPrefetchResult installs prefetched windows only for cache misses.
 func (sc *StateClient[K]) reconcileWindowPrefetchResult(
 	result *windowPrefetchResult[K],
 ) int {
@@ -651,6 +656,7 @@ func (sc *StateClient[K]) reconcileWindowPrefetchResult(
 	return inserted
 }
 
+// PrepareWindowStateBatch binds current window batch and fills cache from prefetch plus misses.
 func (sc *StateClient[K]) PrepareWindowStateBatch(
 	keys []K,
 	timestamps []int64,
@@ -682,6 +688,7 @@ func (sc *StateClient[K]) PrepareWindowStateBatch(
 	return fetched
 }
 
+// PrefetchWindowStateBatch fetches exact next window batch without mutating active context.
 func (sc *StateClient[K]) PrefetchWindowStateBatch(
 	keys []K,
 	timestamps []int64,
@@ -699,6 +706,7 @@ func (sc *StateClient[K]) PrefetchWindowStateBatch(
 	sc.publishWindowPrefetchResult(result)
 }
 
+// publishSimplePrefetchResult keeps newest simple-state prefetch result by generation.
 func (sc *StateClient[K]) publishSimplePrefetchResult(result *simplePrefetchResult[K]) {
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
@@ -708,6 +716,7 @@ func (sc *StateClient[K]) publishSimplePrefetchResult(result *simplePrefetchResu
 	sc.prefetchedSimple = result
 }
 
+// consumeSimplePrefetchResult returns prefetched simple-state result for exact matching batch only.
 func (sc *StateClient[K]) consumeSimplePrefetchResult(
 	ctx *simpleBatchContext[K],
 ) (*simplePrefetchResult[K], bool) {
@@ -724,12 +733,14 @@ func (sc *StateClient[K]) consumeSimplePrefetchResult(
 	return result, true
 }
 
+// installActiveSimpleContext binds flush to current prepared simple-state batch.
 func (sc *StateClient[K]) installActiveSimpleContext(ctx *simpleBatchContext[K]) {
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
 	sc.activeSimpleCtx = ctx
 }
 
+// clearActiveSimpleContext clears current simple-state batch after flush completes.
 func (sc *StateClient[K]) clearActiveSimpleContext(ctx *simpleBatchContext[K]) {
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
@@ -744,6 +755,7 @@ func (sc *StateClient[K]) activeSimpleContext() *simpleBatchContext[K] {
 	return sc.activeSimpleCtx
 }
 
+// reconcileSimplePrefetchResult installs prefetched values only for cache misses.
 func (sc *StateClient[K]) reconcileSimplePrefetchResult(
 	result *simplePrefetchResult[K],
 ) int {
@@ -767,6 +779,7 @@ func (sc *StateClient[K]) reconcileSimplePrefetchResult(
 	return inserted
 }
 
+// PrepareSimpleStateBatch binds current batch and fills cache from prefetch plus misses.
 func (sc *StateClient[K]) PrepareSimpleStateBatch(
 	keys []K,
 	stateIDs []uint16,
@@ -794,6 +807,7 @@ func (sc *StateClient[K]) PrepareSimpleStateBatch(
 	return fetched
 }
 
+// PrefetchSimpleStateBatch fetches exact next batch without mutating active context.
 func (sc *StateClient[K]) PrefetchSimpleStateBatch(
 	keys []K,
 	stateIDs []uint16,
@@ -1430,6 +1444,7 @@ func (sc *StateClient[K]) flushSimpleStateBatchModeFromContext(
 	return numOverwrite, numMerge, numDelete
 }
 
+// flushSimpleStateCrossBatchFromContext flushes current batch and retains clean cache entries.
 func (sc *StateClient[K]) flushSimpleStateCrossBatchFromContext(
 	ctx *simpleBatchContext[K],
 ) (int, int, int) {
@@ -1746,6 +1761,7 @@ func (sc *StateClient[K]) flushWindowStateBatchModeFromContext(
 	return numOverwrite, numMerge, numDelete
 }
 
+// flushWindowStateCrossBatchFromContext flushes current batch and retains clean windows.
 func (sc *StateClient[K]) flushWindowStateCrossBatchFromContext(
 	ctx *windowBatchContext[K],
 ) (int, int, int) {

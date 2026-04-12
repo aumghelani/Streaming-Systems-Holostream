@@ -52,8 +52,7 @@ func (rs *RoundRobinSupplier) Setup(para *utils.OperatorSetupParas) {
 	rs.NextSubSupplierIdx = -1
 }
 
-// PeekWorkUnit checks if there's a succeeding batch ready to begin fetching for
-// without consuming it. Returns (nil, "") if no batch is available.
+// PeekWorkUnit returns next work unit in round-robin order without consuming it.
 func (rs *RoundRobinSupplier) PeekWorkUnit() (buffer.WorkUnit, string) {
 	rs.Lock()
 	defer rs.Unlock()
