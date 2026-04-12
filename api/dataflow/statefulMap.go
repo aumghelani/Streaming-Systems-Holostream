@@ -2,6 +2,7 @@ package dataflow
 
 import (
 	"log"
+	"sync/atomic"
 	"time"
 
 	"github.com/CS-551/HoloStream/api/collector"
@@ -24,6 +25,8 @@ type StatefulMapper[IN, OUT tuple.Tuple, K comparable, V stateType.StateType] st
 
 	// When true, skip state fetch in cache disabled branch
 	WriteOnly bool
+
+	batchGeneration uint64
 }
 
 // Type validation at compile time
@@ -79,6 +82,7 @@ func (sm *StatefulMapper[IN, OUT, K, V]) ProcessBatch(
 	}
 	batchStart := time.Now()
 	var fetchDur, processDur, flushDur time.Duration
+	generation := atomic.AddUint64(&sm.batchGeneration, 1)
 
 	// Extract all key fields from the batch
 	keys := make([]K, batch.TotalNumRecords)
@@ -89,7 +93,7 @@ func (sm *StatefulMapper[IN, OUT, K, V]) ProcessBatch(
 	// Prefetch the batch state to memory before processing
 	if !sc.IsCacheDisabled() {
 		fetchStart := time.Now()
-		sm.StateClient.FetchSimpleState(keys, []uint16{sm.StateID})
+		sm.StateClient.PrepareSimpleStateBatch(keys, []uint16{sm.StateID}, generation)
 		fetchDur += time.Since(fetchStart)
 	}
 
@@ -181,6 +185,9 @@ func (sm *StatefulMapper[IN, OUT, K, V]) OutputTupleType1() OUT {
 
 // Prefetch triggers async state fetch for next batch
 func (sm *StatefulMapper[IN, OUT, K, V]) Prefetch() {
+	if sm.StateClient.IsCacheDisabled() || !sm.StateClient.IsCrossBatchEnabled() {
+		return
+	}
 	// Peek at next batch (non-blocking)
 	nextBatch, _ := sm.Supplier.PeekWorkUnit()
 	if nextBatch == nil {
@@ -198,6 +205,8 @@ func (sm *StatefulMapper[IN, OUT, K, V]) Prefetch() {
 		keys[i] = sm.KeyAssigner.GetKey(record)
 	}
 
-	// Fetch state - cross-batch cache will handle hit/miss automatically
-	sm.StateClient.FetchSimpleState(keys, []uint16{sm.StateID})
+	// Build isolated prefetch artifact for next generation. Regular batch path
+	// explicitly consumes it before installing active batch context.
+	nextGeneration := atomic.LoadUint64(&sm.batchGeneration) + 1
+	sm.StateClient.PrefetchSimpleStateBatch(keys, []uint16{sm.StateID}, nextGeneration)
 }
