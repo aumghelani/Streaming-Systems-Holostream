@@ -44,9 +44,12 @@ func (rss *RoundRobinSubSupplier[T]) PeekWorkUnit() (buffer.WorkUnit, bool) {
 		return nil, false
 	}
 
+	peekIdx := rss.NextUpstreamIdx
+
 	// Use round-robin traversal like GetWorkUnit to maintain fairness
 	for i := 0; i < len(rss.Upstreams); i++ {
-		nextUpstream := rss.incrementNextUpstreamIdx()
+		peekIdx = rss.nextUpstreamIdxFrom(peekIdx)
+		nextUpstream := rss.Upstreams[peekIdx]
 
 		if nextWorkUnit, ok := nextUpstream.PeekFromBufferNonblock(); ok {
 			return nextWorkUnit, true
@@ -146,11 +149,16 @@ func (rss *RoundRobinSubSupplier[T]) RemoveUpstream() {
 
 func (rss *RoundRobinSubSupplier[T]) incrementNextUpstreamIdx() *network.Upstream[T] {
 	// Move forward the upstream pointer - round robin
-	rss.NextUpstreamIdx += 1
-	if rss.NextUpstreamIdx >= len(rss.Upstreams) {
-		rss.NextUpstreamIdx = 0
-	}
+	rss.NextUpstreamIdx = rss.nextUpstreamIdxFrom(rss.NextUpstreamIdx)
 	nextUpstream := rss.Upstreams[rss.NextUpstreamIdx]
 
 	return nextUpstream
+}
+
+func (rss *RoundRobinSubSupplier[T]) nextUpstreamIdxFrom(curIdx int) int {
+	nextIdx := curIdx + 1
+	if nextIdx >= len(rss.Upstreams) {
+		nextIdx = 0
+	}
+	return nextIdx
 }
