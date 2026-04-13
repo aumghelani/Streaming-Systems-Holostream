@@ -80,7 +80,7 @@ DisableStateCache: true
 CacheSize: 256
 
 # Policy by which cache will be evicted ("random", "lru")
-CachePolicy: random
+CachePolicy: lru
 
 ###############################################################################
 #                         Configs for key partitioning                        #

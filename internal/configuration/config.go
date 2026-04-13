@@ -89,7 +89,7 @@ type Configuration struct {
 
 	// Policy by which cache will be evicted: "random", "lru"
 	// random or least recently used
-	CachePolicy string `yaml:"random"`
+	CachePolicy string `yaml:"CachePolicy"`
 
 	/**************************************************************************
 					  Key space partitioning related configs
