@@ -4,6 +4,7 @@ import (
 	"container/list"
 	"log"
 	"math/rand"
+	"slices"
 	"time"
 
 	"github.com/CS-551/HoloStream/api/stateClient/stateType"
@@ -46,39 +47,46 @@ func (s *SimpleStateCache[K, V]) initializeCache() {
 }
 
 // evictLRU removes the least‑recently used key from the cache
-func (s *SimpleStateCache[K, V]) evictLRU() {
+func (s *SimpleStateCache[K, V]) evictLRU(nonRemovableKeys []K) {
 	if s.accessHistory == nil {
 		return
 	}
 	lruElem := s.accessHistory.Back()
-	if lruElem == nil {
-		return
-	}
-	// list.Value is the key (type K)
-	lruKey := lruElem.Value.(K)
-	delete(s.cache, lruKey)
-	delete(s.keyHashmap, lruKey)
-	s.accessHistory.Remove(lruElem)
-}
-
-// evictRandom removes a random key from the cache
-func (s *SimpleStateCache[K, V]) evictRandom() {
-	n := len(s.cache)
-	if n == 0 {
-		return
-	}
-	// Pick a random key by iterating over the map
-	i := rand.Intn(n)
-	var evictKey K
-	idx := 0
-	for key := range s.cache {
-		if idx == i {
-			evictKey = key
+	for {
+		if lruElem == nil {
+			return
+		}
+		lruKey := lruElem.Value.(K)
+		// list.Value is the key (type K)
+		if slices.Contains(nonRemovableKeys, lruKey) {
+			lruElem = lruElem.Prev()
+		} else {
+			delete(s.cache, lruKey)
+			delete(s.keyHashmap, lruKey)
+			s.accessHistory.Remove(lruElem)
 			break
 		}
-		idx++
 	}
-	// Remove the key from all structures
+}
+
+func (s *SimpleStateCache[K, V]) evictRandom(nonRemovableKeys []K) {
+	if len(s.cache) == 0 {
+		return
+	}
+
+	removableKeys := make([]K, 0)
+	for key := range s.cache {
+		if !slices.Contains(nonRemovableKeys, key) {
+			removableKeys = append(removableKeys, key)
+		}
+	}
+
+	if len(removableKeys) == 0 {
+		return
+	}
+
+	evictKey := removableKeys[rand.Intn(len(removableKeys))]
+
 	delete(s.cache, evictKey)
 	if elem, ok := s.keyHashmap[evictKey]; ok {
 		s.accessHistory.Remove(elem)
@@ -125,12 +133,12 @@ func (s *SimpleStateCache[K, V]) SetSimpleStateCache(
 		if !exists && int64(len(s.cache)+1) > s.StateCacheBase.cacheSize {
 			switch s.StateCacheBase.cachePolicy {
 			case "lru":
-				s.evictLRU()
+				s.evictLRU(keys)
 			case "random":
-				s.evictRandom()
+				s.evictRandom(keys)
 			default:
 				// Default to LRU
-				s.evictLRU()
+				s.evictLRU(keys)
 			}
 		}
 
