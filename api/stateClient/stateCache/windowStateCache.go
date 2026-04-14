@@ -9,7 +9,9 @@ import (
 type WindowStateCache[K comparable, V stateType.StateType] struct {
 	*StateCacheBase[V]
 
-	cache map[K]map[int64]V
+	cache            map[K]map[int64]V
+	evictionPolicy   EvictionPolicy[WindowCacheKey[K]]
+	evictionCapacity int
 }
 
 var _ StateCache[any] = (*WindowStateCache[any, stateType.StateType])(
@@ -35,11 +37,33 @@ func (s *WindowStateCache[K, V]) Setup(allowIncSerialization bool) {
 // Clear the cache
 func (s *WindowStateCache[K, V]) CleanUp() {
 	s.cache = nil
+	if s.evictionPolicy != nil {
+		s.evictionPolicy.Reset()
+	}
 }
 
 // Check if the cache is unset
 func (s *WindowStateCache[K, V]) IsUnset() bool {
 	return s.cache == nil
+}
+
+func (s *WindowStateCache[K, V]) ConfigureSimpleEvictionPolicy(
+	policy EvictionPolicy[K],
+	capacity int,
+) {
+	_ = policy
+	_ = capacity
+}
+
+func (s *WindowStateCache[K, V]) ConfigureWindowEvictionPolicy(
+	policy EvictionPolicy[WindowCacheKey[K]],
+	capacity int,
+) {
+	s.evictionPolicy = policy
+	s.evictionCapacity = capacity
+}
+
+func (s *WindowStateCache[K, V]) EvictIfNeeded() {
 }
 
 // Reset the cache with fetched values.
@@ -183,6 +207,12 @@ func (s *WindowStateCache[K, V]) GetWindowState(
 ) any {
 	if windows, ok := s.cache[key]; ok {
 		if val, ok := windows[timestamp]; ok {
+			if s.evictionPolicy != nil {
+				s.evictionPolicy.OnAccess(WindowCacheKey[K]{
+					Key:         key,
+					WindowStart: timestamp,
+				})
+			}
 			return val
 		}
 	}
@@ -204,6 +234,12 @@ func (s *WindowStateCache[K, V]) PutWindowStateFromSerialized(
 		s.cache[key] = make(map[int64]V)
 	}
 	s.cache[key][windowStart] = s.deserializeValue(serializedValue)
+	if s.evictionPolicy != nil {
+		s.evictionPolicy.OnInsert(WindowCacheKey[K]{
+			Key:         key,
+			WindowStart: windowStart,
+		})
+	}
 }
 
 func (s *WindowStateCache[K, V]) DeleteWindowState(key K, windowStart int64) {
@@ -217,6 +253,12 @@ func (s *WindowStateCache[K, V]) DeleteWindowState(key K, windowStart int64) {
 	delete(windows, windowStart)
 	if len(windows) == 0 {
 		delete(s.cache, key)
+	}
+	if s.evictionPolicy != nil {
+		s.evictionPolicy.OnDelete(WindowCacheKey[K]{
+			Key:         key,
+			WindowStart: windowStart,
+		})
 	}
 }
 

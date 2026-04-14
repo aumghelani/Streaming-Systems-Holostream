@@ -84,8 +84,15 @@ type Configuration struct {
 	// per-batch cache.
 	// DisableStateCache bool `yaml:"DisableStateCache"`
 
+	/**************************************************************************
+					  Cross batch caching related flags
+	**************************************************************************/
+
 	StateCacheMode string `yaml:"StateCacheMode"`
-	PrefetchBatch  bool   `yaml:PrefetchBatch`
+	PrefetchBatch  bool   `yaml:"PrefetchBatch"`
+	// Below two flags are ignored unless statecache mode is cross batch
+	CrossBatchEvictionPolicy string `yaml:"CrossBatchEvictionPolicy"`
+	CrossBatchCacheCapacity  int    `yaml:"CrossBatchCacheCapacity"`
 
 	/**************************************************************************
 					  Key space partitioning related configs

@@ -9,7 +9,9 @@ import (
 type SimpleStateCache[K comparable, V stateType.StateType] struct {
 	*StateCacheBase[V]
 
-	cache map[K]V
+	cache            map[K]V
+	evictionPolicy   EvictionPolicy[K]
+	evictionCapacity int
 }
 
 var _ StateCache[any] = (*SimpleStateCache[any, stateType.StateType])(
@@ -35,11 +37,33 @@ func (s *SimpleStateCache[K, V]) Setup(allowIncSerialization bool) {
 // Clear the cache
 func (s *SimpleStateCache[K, V]) CleanUp() {
 	s.cache = nil
+	if s.evictionPolicy != nil {
+		s.evictionPolicy.Reset()
+	}
 }
 
 // Check if the cache is unset
 func (s *SimpleStateCache[K, V]) IsUnset() bool {
 	return s.cache == nil
+}
+
+func (s *SimpleStateCache[K, V]) ConfigureSimpleEvictionPolicy(
+	policy EvictionPolicy[K],
+	capacity int,
+) {
+	s.evictionPolicy = policy
+	s.evictionCapacity = capacity
+}
+
+func (s *SimpleStateCache[K, V]) ConfigureWindowEvictionPolicy(
+	policy EvictionPolicy[WindowCacheKey[K]],
+	capacity int,
+) {
+	_ = policy
+	_ = capacity
+}
+
+func (s *SimpleStateCache[K, V]) EvictIfNeeded() {
 }
 
 // Reset the cache with fetched values.
@@ -166,6 +190,9 @@ func (s *SimpleStateCache[K, V]) GetSimpleState(key K) any {
 			"[Simple state cache] All requested key must exist in cache - they could be empty state",
 		)
 	}
+	if s.evictionPolicy != nil {
+		s.evictionPolicy.OnAccess(key)
+	}
 	return val
 }
 
@@ -181,6 +208,9 @@ func (s *SimpleStateCache[K, V]) PutSimpleState(key K, value any) {
 		s.cache = make(map[K]V)
 	}
 	s.cache[key] = value.(V)
+	if s.evictionPolicy != nil {
+		s.evictionPolicy.OnInsert(key)
+	}
 }
 
 func (s *SimpleStateCache[K, V]) PutSimpleStateFromSerialized(key K, serializedValue []byte) {
@@ -188,10 +218,16 @@ func (s *SimpleStateCache[K, V]) PutSimpleStateFromSerialized(key K, serializedV
 		s.cache = make(map[K]V)
 	}
 	s.cache[key] = s.deserializeValue(serializedValue)
+	if s.evictionPolicy != nil {
+		s.evictionPolicy.OnInsert(key)
+	}
 }
 
 func (s *SimpleStateCache[K, V]) DeleteSimpleState(key K) {
 	delete(s.cache, key)
+	if s.evictionPolicy != nil {
+		s.evictionPolicy.OnDelete(key)
+	}
 }
 
 func (s *SimpleStateCache[K, V]) MarkClean(key K) {

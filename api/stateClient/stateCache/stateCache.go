@@ -16,6 +16,18 @@ We have 2 state cache implementations:
 - WindowStateCache: nested mapping from key to (timestamp to value)
 */
 
+type EvictionPolicy[T comparable] interface {
+	OnInsert(key T)
+	OnAccess(key T)
+	OnDelete(key T)
+	Reset()
+}
+
+type WindowCacheKey[K comparable] struct {
+	Key         K
+	WindowStart int64
+}
+
 type StateCache[K comparable] interface {
 	// Setup at task placement time. Input: if allow incremental serialization
 	// at state flush (this is only needed for ListState with append-only)
@@ -30,6 +42,9 @@ type StateCache[K comparable] interface {
 	// Check if the cache is unset. Safety check: raise error if accessing
 	// unset cache.
 	IsUnset() bool
+
+	// Runs eviction when cross batch caching is on
+	EvictIfNeeded()
 
 	/**************************************************************************
 							 APIs for SimpleStateCache
@@ -59,9 +74,14 @@ type StateCache[K comparable] interface {
 	// exist the requested key though it could be an empty state.
 	GetSimpleState(K) any
 
+	ConfigureSimpleEvictionPolicy(policy EvictionPolicy[K], capacity int)
+
 	/**************************************************************************
 							 APIs for WindowStateCache
 	**************************************************************************/
+
+	// configure cross batch cache eviction policy for window state cache
+	ConfigureWindowEvictionPolicy(policy EvictionPolicy[WindowCacheKey[K]], capacity int)
 
 	// Set cache with pre-fetched serialized values.
 	SetWindowStateCache([]K, []int64, [][]byte)
