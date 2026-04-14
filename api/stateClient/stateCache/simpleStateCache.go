@@ -13,14 +13,17 @@ import (
 type SimpleStateCache[K comparable, V stateType.StateType] struct {
 	*StateCacheBase[V]
 
-	// Stores the actual key–value pairs
+	// Stores the actual key-value pairs
 	cache map[K]V
 
 	// Direct ptr to list elements for easier access
 	keyHashmap map[K]*list.Element
 
-	// Stores the keys in order of accessed times (most recent → oldest)
+	// Stores the keys in order of accessed times (most recent -> oldest)
 	accessHistory *list.List
+
+	evictionPolicy   EvictionPolicy[K]
+	evictionCapacity int
 }
 
 var _ StateCache[any] = (*SimpleStateCache[any, stateType.StateType])(
@@ -108,6 +111,9 @@ func (s *SimpleStateCache[K, V]) CleanUp() {
 	s.cache = nil
 	s.keyHashmap = nil
 	s.accessHistory = nil
+	if s.evictionPolicy != nil {
+		s.evictionPolicy.Reset()
+	}
 }
 
 // Check if the cache is unset
@@ -116,6 +122,29 @@ func (s *SimpleStateCache[K, V]) IsUnset() bool {
 }
 
 // SetSimpleStateCache resets the cache with the values fetched from state‑service.
+func (s *SimpleStateCache[K, V]) ConfigureSimpleEvictionPolicy(
+	policy EvictionPolicy[K],
+	capacity int,
+) {
+	s.evictionPolicy = policy
+	s.evictionCapacity = capacity
+}
+
+func (s *SimpleStateCache[K, V]) ConfigureWindowEvictionPolicy(
+	policy EvictionPolicy[WindowCacheKey[K]],
+	capacity int,
+) {
+	_ = policy
+	_ = capacity
+}
+
+func (s *SimpleStateCache[K, V]) EvictIfNeeded() {
+}
+
+// Reset the cache with fetched values.
+// 1. Hard reset the cache - cache is used within the scope of a batch
+// 2. Deserialize the fetched values and populate the cache
+
 func (s *SimpleStateCache[K, V]) SetSimpleStateCache(
 	keys []K,
 	serializedValues [][]byte,
@@ -269,7 +298,58 @@ func (s *SimpleStateCache[K, V]) GetSimpleState(key K) any {
 	if elem, ok := s.keyHashmap[key]; ok {
 		s.accessHistory.MoveToFront(elem)
 	}
+	if s.evictionPolicy != nil {
+		s.evictionPolicy.OnAccess(key)
+	}
 	return val
+}
+
+// HasSimpleState checks if a specified key is present in state
+// Returns true even if value is empty
+func (s *SimpleStateCache[K, V]) HasSimpleState(key K) bool {
+	_, found := s.cache[key]
+	return found
+}
+
+func (s *SimpleStateCache[K, V]) PutSimpleState(key K, value any) {
+	if s.cache == nil {
+		s.cache = make(map[K]V)
+	}
+	s.cache[key] = value.(V)
+	if s.evictionPolicy != nil {
+		s.evictionPolicy.OnInsert(key)
+	}
+}
+
+func (s *SimpleStateCache[K, V]) PutSimpleStateFromSerialized(key K, serializedValue []byte) {
+	if s.cache == nil {
+		s.cache = make(map[K]V)
+	}
+	s.cache[key] = s.deserializeValue(serializedValue)
+	if s.evictionPolicy != nil {
+		s.evictionPolicy.OnInsert(key)
+	}
+}
+
+func (s *SimpleStateCache[K, V]) DeleteSimpleState(key K) {
+	delete(s.cache, key)
+	if s.evictionPolicy != nil {
+		s.evictionPolicy.OnDelete(key)
+	}
+}
+
+func (s *SimpleStateCache[K, V]) MarkClean(key K) {
+	if val, ok := s.cache[key]; ok {
+		val.MarkClean()
+	}
+}
+
+func (s *SimpleStateCache[K, V]) DeleteWindowState(key K, windowStart int64) {
+	log.Fatalln("DeleteWindowState not implemented for SimpleStateCache")
+}
+
+func (s *SimpleStateCache[K, V]) MarkWindowStateClean(key K, windowStart int64) {
+	log.Fatalln("MarkWindowStateClean not implemented for SimpleStateCache")
 }
 
 /******************************************************************************
@@ -300,4 +380,17 @@ func (s *SimpleStateCache[K, V]) GetWindowState(
 ) any {
 	log.Fatalln("GetWindowState not implemented")
 	return nil
+}
+
+func (s *SimpleStateCache[K, V]) PutWindowStateFromSerialized(
+	key K,
+	windowStart int64,
+	serializedValue []byte,
+) {
+	log.Fatalln("PutWindowStateFromSerialized not implemented")
+}
+
+func (s *SimpleStateCache[K, V]) HasWindowState(key K, windowStart int64) bool {
+	log.Fatalln("HasWindowState not implemented for SimpleStateCache")
+	return false
 }

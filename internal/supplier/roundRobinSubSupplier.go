@@ -39,10 +39,30 @@ func (rss *RoundRobinSubSupplier[T]) Setup() {
 						Implement SubSupplier interface
 ******************************************************************************/
 
+// PeekWorkUnit returns next upstream work unit without advancing round-robin state.
+func (rss *RoundRobinSubSupplier[T]) PeekWorkUnit() (buffer.WorkUnit, bool) {
+	if len(rss.Upstreams) == 0 {
+		return nil, false
+	}
+
+	peekIdx := rss.NextUpstreamIdx
+
+	// Use round-robin traversal like GetWorkUnit to maintain fairness
+	for i := 0; i < len(rss.Upstreams); i++ {
+		peekIdx = rss.nextUpstreamIdxFrom(peekIdx)
+		nextUpstream := rss.Upstreams[peekIdx]
+
+		if nextWorkUnit, ok := nextUpstream.PeekFromBufferNonblock(); ok {
+			return nextWorkUnit, true
+		}
+	}
+
+	return nil, false
+}
+
 // Read the next WorkUnit from the next upstream in round-robin order
 // Return false if no upstreams are connected or all upstream channels are empty
 func (rss *RoundRobinSubSupplier[T]) GetWorkUnit() (buffer.WorkUnit, bool) {
-
 	if len(rss.Upstreams) == 0 {
 		return nil, false
 	}
@@ -75,7 +95,6 @@ func (rss *RoundRobinSubSupplier[T]) GetWorkUnit() (buffer.WorkUnit, bool) {
 func (rss *RoundRobinSubSupplier[T]) UpdateWatermark(
 	watermark *buffer.Watermark,
 ) {
-
 	rss.Upstreams[rss.NextUpstreamIdx].WM.Update(watermark)
 }
 
@@ -83,7 +102,6 @@ func (rss *RoundRobinSubSupplier[T]) UpdateWatermark(
 // Upstreams list. The current NextUpstreamIdx must point to the upstream
 // channel that is terminated.
 func (rss *RoundRobinSubSupplier[T]) RemoveUpstream() {
-
 	// Case that shouldn't happen
 	if rss.NextUpstreamIdx < 0 || rss.NextUpstreamIdx >= len(rss.Upstreams) {
 		log.Fatalf(
@@ -131,13 +149,17 @@ func (rss *RoundRobinSubSupplier[T]) RemoveUpstream() {
 ******************************************************************************/
 
 func (rss *RoundRobinSubSupplier[T]) incrementNextUpstreamIdx() *network.Upstream[T] {
-
 	// Move forward the upstream pointer - round robin
-	rss.NextUpstreamIdx += 1
-	if rss.NextUpstreamIdx >= len(rss.Upstreams) {
-		rss.NextUpstreamIdx = 0
-	}
+	rss.NextUpstreamIdx = rss.nextUpstreamIdxFrom(rss.NextUpstreamIdx)
 	nextUpstream := rss.Upstreams[rss.NextUpstreamIdx]
 
 	return nextUpstream
+}
+
+func (rss *RoundRobinSubSupplier[T]) nextUpstreamIdxFrom(curIdx int) int {
+	nextIdx := curIdx + 1
+	if nextIdx >= len(rss.Upstreams) {
+		nextIdx = 0
+	}
+	return nextIdx
 }

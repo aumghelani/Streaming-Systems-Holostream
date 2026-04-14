@@ -15,7 +15,6 @@ import (
 )
 
 type Operator interface {
-
 	/**************************************************************************
 					Methods to be implemented by all Operators
 	**************************************************************************/
@@ -70,6 +69,14 @@ type Operator interface {
 	// Get next WorkUnit from upstream - only apply for non-source operators
 	// Returns a WorkUnit and the SubSupplier name (upstream operator name)
 	GetWorkUnit() (buffer.WorkUnit, string)
+
+	PeekWorkUnit() (buffer.WorkUnit, string)
+
+	// Prefetch triggers async state fetch for next batch. Operator handles:
+	// - Peek next batch from supplier
+	// - Extract keys using its keyAssigner
+	// - Fetch state via StateClient (cache handles hit/miss automatically)
+	Prefetch()
 
 	// Get the parallelism of the operator
 	GetParallelism() int
@@ -216,6 +223,15 @@ func (op *OperatorBase) Resume() {
 	op.Collector.ResumeEmit()
 }
 
+func (op *OperatorBase) PeekWorkUnit() (buffer.WorkUnit, string) {
+	return op.Supplier.PeekWorkUnit()
+}
+
+// Default no-op implementation - stateful operators override this
+func (op *OperatorBase) Prefetch() {
+	// No-op by default - stateful operators will override
+}
+
 // This is a dummy implementation to be override by actual non-source operators
 func (op *OperatorBase) ProcessBatch(
 	workUnit buffer.WorkUnit,
@@ -245,7 +261,6 @@ func (op *OperatorBase) GetCollector() collector.Collector {
 }
 
 func (op *OperatorBase) AddSubSupplier(subSupplier supplier.SubSupplier) {
-
 	if op.IsSource() {
 		log.Fatalln("Source operator cannot add SubSupplier")
 	}
@@ -253,7 +268,6 @@ func (op *OperatorBase) AddSubSupplier(subSupplier supplier.SubSupplier) {
 }
 
 func (op *OperatorBase) AddSubSupplierToDownstream(downstream Operator) {
-
 	if op.IsSink() {
 		log.Fatalln("Sink operator cannot construct SubSupplier to downstream")
 	}
@@ -266,7 +280,6 @@ func (op *OperatorBase) UpdateDownstreamRouting(
 	downstreamsToRemove []*pb.DownstreamInfo,
 	newDownstreamKR *pb.SerializedKeyLookupTable,
 ) {
-
 	if op.IsSink() {
 		log.Fatalln("Sink cannot UpdateDownstreamRouting()")
 	}
@@ -279,7 +292,6 @@ func (op *OperatorBase) UpdateDownstreamRouting(
 }
 
 func (op *OperatorBase) Terminate() {
-
 	// Cannot kill a source task
 	if op.IsSource() {
 		log.Fatalln("Source task cannot be terminated")
@@ -304,13 +316,11 @@ func (op *OperatorBase) Terminate() {
 // This is the default implementation for all operators. It can be overriden by
 // operators that have specific time-related processing.
 func (op *OperatorBase) ProcessProgressedWatermark(wm *buffer.Watermark) {
-
 	// This is the default implementation. Do nothing
 }
 
 // Broadcast the progressed watermark to downstreams
 func (op *OperatorBase) BroadcastWatermark(wm *buffer.Watermark) {
-
 	if !op.IsSink() {
 		op.Collector.BroadcastWatermark(wm, true)
 	}
@@ -318,7 +328,6 @@ func (op *OperatorBase) BroadcastWatermark(wm *buffer.Watermark) {
 
 // Get the task watermark - this is an API for testing
 func (op *OperatorBase) GetTaskWatermarkForTesting() *buffer.Watermark {
-
 	if op.IsSource() {
 		log.Fatalln("Source operator has no TaskWatermark")
 	}
@@ -328,7 +337,6 @@ func (op *OperatorBase) GetTaskWatermarkForTesting() *buffer.Watermark {
 
 // Record the input metrics for the operator
 func (operator *OperatorBase) UpdateInputMetrics(workUnit buffer.WorkUnit) {
-
 	currTime := time.Now()
 
 	// Record the time when the batch is pulled from the input buffer for
@@ -344,7 +352,6 @@ func (operator *OperatorBase) UpdateInputMetrics(workUnit buffer.WorkUnit) {
 
 // Record the processing latency for the operator
 func (operator *OperatorBase) UpdateProcessingLatency() {
-
 	// Record the time between two consecutive batch pulls
 	operator.MetricCollector.UpdateProcessingLatency()
 }
@@ -369,7 +376,6 @@ func (op *OperatorBase) FastForward(
 	workUnit buffer.WorkUnit,
 	subSupplierName string,
 ) (buffer.WorkUnit, bool) {
-
 	log.Fatalln("FastForward() not supported for stateless operators")
 	return workUnit, false
 }
@@ -409,7 +415,6 @@ func (op *OperatorBase) ExitTransitionPhase() {
 // CustomOperator.Setup()->OperatorBase.Setup()
 // CustomOperator.Setup()->StatefulOperatorBase.Setup()->OperatorBase.Setup()
 func (op *OperatorBase) Setup(para *utils.OperatorSetupParas) {
-
 	// Init the metric collector for the operator
 	op.MetricCollector = metric.NewMetricCollector(
 		para.Config.MetricsInterval,

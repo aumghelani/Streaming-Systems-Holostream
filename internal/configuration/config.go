@@ -82,7 +82,17 @@ type Configuration struct {
 	// Disable the batch-oriented state cache in StateClient. When true,
 	// stateful operators fetch and flush state per record instead of using the
 	// per-batch cache.
-	DisableStateCache bool `yaml:"DisableStateCache"`
+	// DisableStateCache bool `yaml:"DisableStateCache"`
+
+	/**************************************************************************
+					  Cross batch caching related flags
+	**************************************************************************/
+
+	StateCacheMode string `yaml:"StateCacheMode"`
+	PrefetchBatch  bool   `yaml:"PrefetchBatch"`
+	// Below two flags are ignored unless statecache mode is cross batch
+	CrossBatchEvictionPolicy string `yaml:"CrossBatchEvictionPolicy"`
+	CrossBatchCacheCapacity  int    `yaml:"CrossBatchCacheCapacity"`
 
 	// Size of the state cache per stateID in number of k-v pairs
 	CacheSize int64 `yaml:"CacheSize"`
@@ -164,9 +174,14 @@ func Default() *Configuration {
 		PebbleSyncOnWrite:       false,
 		TiKVAddr:                "192.168.1.101:2379",
 		StateMigrationChunkSize: 1048576,
+<<<<<<< HEAD
 		DisableStateCache:       true,
 		CacheSize:               256,
 		CachePolicy:             "random",
+=======
+		StateCacheMode:          "batch",
+		PrefetchBatch:           false,
+>>>>>>> origin/feat/cross-batch
 		// Configs for key partitioning
 		NumBuckets:             1024,
 		HashFuncType:           "murmurhash",

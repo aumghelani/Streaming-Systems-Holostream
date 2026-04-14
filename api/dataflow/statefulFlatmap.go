@@ -2,6 +2,7 @@ package dataflow
 
 import (
 	"log"
+	"sync/atomic"
 
 	"github.com/CS-551/HoloStream/api/collector"
 	ka "github.com/CS-551/HoloStream/api/keyAssigner"
@@ -21,6 +22,8 @@ type StatefulFlatmap[IN, OUT tuple.Tuple, K comparable, V stateType.StateType] s
 	// UDF that takes 1 input record and allows user to
 	// output 0 or more output records through the collector
 	F func(IN, V, collector.Collector)
+
+	batchGeneration uint64
 }
 
 // Type validation at compile time
@@ -79,10 +82,11 @@ func (sfm *StatefulFlatmap[IN, OUT, K, V]) ProcessBatch(
 	for i, record := range batch.Records[0:batch.TotalNumRecords] {
 		keys[i] = sfm.KeyAssigner.GetKey(record)
 	}
+	generation := atomic.AddUint64(&sfm.batchGeneration, 1)
 
 	// Prefetch the batch state to memory before processing
 	if !sc.IsCacheDisabled() {
-		sfm.StateClient.FetchSimpleState(keys, []uint16{sfm.StateID})
+		sfm.StateClient.PrepareSimpleStateBatch(keys, []uint16{sfm.StateID}, generation)
 	}
 
 	var curState V
@@ -130,4 +134,28 @@ func (sfm *StatefulFlatmap[IN, OUT, K, V]) InputTupleType1() IN {
 // Validate output type at compile time
 func (sfm *StatefulFlatmap[IN, OUT, K, V]) OutputTupleType1() OUT {
 	panic("Uninvokable: this is for compile time check")
+}
+
+// Prefetch triggers async state fetch for next batch
+func (sfm *StatefulFlatmap[IN, OUT, K, V]) Prefetch() {
+	if sfm.StateClient.IsCacheDisabled() || !sfm.StateClient.IsCrossBatchEnabled() {
+		return
+	}
+	nextBatch, _ := sfm.Supplier.PeekWorkUnit()
+	if nextBatch == nil {
+		return
+	}
+
+	batch, ok := nextBatch.(*buffer.Batch[IN])
+	if !ok {
+		return
+	}
+
+	keys := make([]K, batch.TotalNumRecords)
+	for i, record := range batch.Records[0:batch.TotalNumRecords] {
+		keys[i] = sfm.KeyAssigner.GetKey(record)
+	}
+
+	nextGeneration := atomic.LoadUint64(&sfm.batchGeneration) + 1
+	sfm.StateClient.PrefetchSimpleStateBatch(keys, []uint16{sfm.StateID}, nextGeneration)
 }

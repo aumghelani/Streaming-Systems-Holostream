@@ -12,20 +12,15 @@ import (
 	testutils "github.com/CS-551/HoloStream/test/testUtils"
 )
 
-func runExperiment(reuse string, mode string, cacheDisabled bool, metricsDir string) {
+func runExperiment(reuse string, mode string, cacheMode string, metricsDir string) {
 	config := configuration.ReadConfig()
-	config.DisableStateCache = cacheDisabled
+	config.StateCacheMode = cacheMode
 
 	_, _, _ = testutils.DeployJob(3, func() *dataflow.Dataflow {
 		return CreateTestDataflow(reuse, 1000, 30000, mode)
 	}, config)
 
-	label := "CacheEnabled"
-	if cacheDisabled {
-		label = "CacheDisabled"
-	}
-
-	log.Printf("[%s/%s/%s] Collecting metrics for 30 seconds...", reuse, mode, label)
+	log.Printf("[%s/%s/%s] Collecting metrics for 30 seconds...", reuse, mode, cacheMode)
 	time.Sleep(30 * time.Second)
 	saveMetrics(metricsDir)
 	testutils.CleanUpDataFolder()
@@ -68,42 +63,47 @@ func TestLowReuse(t *testing.T) {
 // just running them individually for now.
 
 func TestHighReuseReadWriteEnabled(t *testing.T) {
-	runExperiment("high", "readwrite", false, "../savedresults/high_reuse_readwrite_enabled")
+	runExperiment("high", "readwrite", "batch", "../savedresults/high_reuse_readwrite_enabled")
 	testutils.CleanUpDataFolder()
 }
 
 func TestHighReuseReadWriteDisabled(t *testing.T) {
-	runExperiment("high", "readwrite", true, "../savedresults/high_reuse_readwrite_disabled")
+	runExperiment("high", "readwrite", "disabled", "../savedresults/high_reuse_readwrite_disabled")
 	testutils.CleanUpDataFolder()
 }
 
 func TestLowReuseReadWriteEnabled(t *testing.T) {
-	runExperiment("low", "readwrite", false, "../savedresults/low_reuse_readwrite_enabled")
+	runExperiment("low", "readwrite", "batch", "../savedresults/low_reuse_readwrite_enabled")
 	testutils.CleanUpDataFolder()
 }
 
 func TestLowReuseReadWriteDisabled(t *testing.T) {
-	runExperiment("low", "readwrite", true, "../savedresults/low_reuse_readwrite_disabled")
+	runExperiment("low", "readwrite", "disabled", "../savedresults/low_reuse_readwrite_disabled")
 	testutils.CleanUpDataFolder()
 }
 
 func TestHighReuseAppendOnlyEnabled(t *testing.T) {
-	runExperiment("high", "appendonly", false, "../savedresults/high_reuse_appendonly_enabled")
+	runExperiment("high", "appendonly", "batch", "../savedresults/high_reuse_appendonly_enabled")
 	testutils.CleanUpDataFolder()
 }
 
 func TestHighReuseAppendOnlyDisabled(t *testing.T) {
-	runExperiment("high", "appendonly", true, "../savedresults/high_reuse_appendonly_disabled")
+	runExperiment("high", "appendonly", "disabled", "../savedresults/high_reuse_appendonly_disabled")
 	testutils.CleanUpDataFolder()
 }
 
 func TestHighReuseAppendWriteOnlyEnabled(t *testing.T) {
-	runExperiment("high", "appendwriteonly", false, "../savedresults/high_reuse_appendwriteonly_enabled")
+	runExperiment("high", "appendwriteonly", "batch", "../savedresults/high_reuse_appendwriteonly_enabled")
 	testutils.CleanUpDataFolder()
 }
 
 func TestHighReuseAppendWriteOnlyDisabled(t *testing.T) {
-	runExperiment("high", "appendwriteonly", true, "../savedresults/high_reuse_appendwriteonly_disabled")
+	runExperiment("high", "appendwriteonly", "disabled", "../savedresults/high_reuse_appendwriteonly_disabled")
+	testutils.CleanUpDataFolder()
+}
+
+func TestHighReuseReadWriteCrossBatch(t *testing.T) {
+	runExperiment("high", "readwrite", "cross-batch", "../savedresults/high_reuse_readwrite_crossbatch")
 	testutils.CleanUpDataFolder()
 }
 

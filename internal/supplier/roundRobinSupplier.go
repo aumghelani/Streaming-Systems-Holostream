@@ -28,7 +28,6 @@ func NewRoundRobinSupplier(
 	operatorName string,
 	expectedNumSubSuppliers int,
 ) *RoundRobinSupplier {
-
 	return &RoundRobinSupplier{
 		SupplierBase: NewSupplierBase(operatorName, expectedNumSubSuppliers),
 	}
@@ -40,7 +39,6 @@ func NewRoundRobinSupplier(
 
 // Setup at task placement time
 func (rs *RoundRobinSupplier) Setup(para *utils.OperatorSetupParas) {
-
 	rs.SupplierBase.Setup(para)
 
 	// Init the SubSupplierList for round-robin traversal
@@ -54,6 +52,28 @@ func (rs *RoundRobinSupplier) Setup(para *utils.OperatorSetupParas) {
 	rs.NextSubSupplierIdx = -1
 }
 
+// PeekWorkUnit returns next work unit in round-robin order without consuming it.
+func (rs *RoundRobinSupplier) PeekWorkUnit() (buffer.WorkUnit, string) {
+	rs.Lock()
+	defer rs.Unlock()
+
+	peekIdx := rs.NextSubSupplierIdx
+
+	// Iterate through all SubSuppliers in round-robin order
+	for i := 0; i < len(rs.SubSuppliers); i++ {
+		peekIdx = rs.nextSubSupplierIdxFrom(peekIdx)
+		subSupplierName := rs.SubSupplierList[peekIdx]
+		nextSubSupplier := rs.SubSuppliers[subSupplierName]
+
+		if nextWorkUnit, ok := nextSubSupplier.PeekWorkUnit(); ok {
+			return nextWorkUnit, subSupplierName
+		}
+	}
+
+	// No batch available in any SubSupplier
+	return nil, ""
+}
+
 /*
 Return the next WorkUnit and which upstream operator it comes from.
 Read the next WorkUnit from the next SubSupplier in round-robin order.
@@ -65,7 +85,6 @@ while and retry. The sleep interval allows new upstreams to connect and new data
 to arrive.
 */
 func (rs *RoundRobinSupplier) GetWorkUnit() (buffer.WorkUnit, string) {
-
 	sleepInterval := rs.Config.BufferSleepInterval
 
 	// Track the number of failed attempts to read from SubSuppliers
@@ -114,13 +133,17 @@ func (rs *RoundRobinSupplier) GetWorkUnit() (buffer.WorkUnit, string) {
 
 // Increment the next SubSupplier index in round-robin order
 func (rs *RoundRobinSupplier) incrementNextSubSupplierIdx() (SubSupplier, string) {
-
-	rs.NextSubSupplierIdx += 1
-	if rs.NextSubSupplierIdx >= len(rs.SubSuppliers) {
-		rs.NextSubSupplierIdx = 0
-	}
+	rs.NextSubSupplierIdx = rs.nextSubSupplierIdxFrom(rs.NextSubSupplierIdx)
 
 	subSupplierName := rs.SubSupplierList[rs.NextSubSupplierIdx]
 
 	return rs.SubSuppliers[subSupplierName], subSupplierName
+}
+
+func (rs *RoundRobinSupplier) nextSubSupplierIdxFrom(curIdx int) int {
+	nextIdx := curIdx + 1
+	if nextIdx >= len(rs.SubSuppliers) {
+		nextIdx = 0
+	}
+	return nextIdx
 }

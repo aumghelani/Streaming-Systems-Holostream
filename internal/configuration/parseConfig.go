@@ -16,7 +16,6 @@ func getConfigPath() string {
 }
 
 func ReadConfig() *Configuration {
-
 	// Open the YAML configuration file
 	file, err := os.Open(getConfigPath())
 	if err != nil {

@@ -14,7 +14,6 @@ import (
 )
 
 type Upstream[T tuple.Tuple] struct {
-
 	// Store the global config
 	Config *configuration.Configuration
 
@@ -38,7 +37,6 @@ func NewUpstream[T tuple.Tuple](
 	config *configuration.Configuration,
 	metricCollector *metric.MetricCollector,
 ) *Upstream[T] {
-
 	if metricCollector == nil {
 		log.Fatalln("[info] No metric collector is configured")
 	}
@@ -57,7 +55,6 @@ func (upstream *Upstream[T]) SupplyInputBuffer(
 	decoder TupleDecoder,
 	isPeer bool,
 ) {
-
 	// Pre-allocate network buffer byte[] limited by the configured batch size
 	// The first 2 bytes are used to identify the type of the WorkUnit
 	// If the WorkUnit is a *Batch[T]:
@@ -80,7 +77,6 @@ func (upstream *Upstream[T]) SupplyInputBuffer(
 		// Read WorkUnit type
 		err = ReadAll(upstream.Connection, buf, 2)
 		if err != nil {
-
 			// Handle connection close during runtime. Distinguish between:
 			// 1. PeerCollector is deactivated after reconfiguration
 			// 2. An upstream is removed during scale-down
@@ -232,9 +228,18 @@ func (upstream *Upstream[T]) SupplyInputBuffer(
 	}
 }
 
+// PeekFromBufferNonblock returns next buffered work unit without dequeuing it.
+func (upstream *Upstream[T]) PeekFromBufferNonblock() (buffer.WorkUnit, bool) {
+	workUnit, ok := upstream.InputBuffer.Peek()
+	if ok {
+		return workUnit, true
+	}
+
+	return nil, false
+}
+
 // Try to read a batch from the buffer - this is unblocking operation
 func (upstream *Upstream[T]) ReadFromBufferNonblock() (buffer.WorkUnit, bool) {
-
 	// Try to read a WorkUnit from the buffer. If fail (buffer empty), return
 	// false
 	workUnit, ok := upstream.InputBuffer.Dequeue()

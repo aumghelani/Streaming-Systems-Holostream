@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/CS-551/HoloStream/api/collector"
@@ -33,6 +34,8 @@ type TumblingWindow[IN, OUT tuple.Tuple, K comparable, V stateType.StateType] st
 	// [stop-and-restart] Protect concurrent access by stop-and-restart
 	// MigrateTaskMetadata() when the task is both sender and receiver
 	metadataMigrateLock sync.Mutex
+
+	batchGeneration uint64
 }
 
 // Type validation at compile time
@@ -177,12 +180,13 @@ func (tw *TumblingWindow[IN, OUT, K, V]) ProcessBatch(
 		keys[i] = tw.KeyAssigner.GetKey(record)
 		window_starts[i] = tw.getWindowStartTime(record.GetTimestamp())
 	}
+	generation := atomic.AddUint64(&tw.batchGeneration, 1)
 
 	// (---- start timing the fetch segment ----
 	fetchStart := time.Now()
 
 	// Fetch state to local cache
-	tw.StateClient.FetchWindowState(keys, window_starts, []uint16{tw.StateID})
+	tw.StateClient.PrepareWindowStateBatch(keys, window_starts, []uint16{tw.StateID}, generation)
 
 	if tw.MetricCollector != nil {
 		tw.MetricCollector.UpdateFetchTime(time.Since(fetchStart))
@@ -250,7 +254,7 @@ func (tw *TumblingWindow[IN, OUT, K, V]) ProcessProgressedWatermark(
 	}
 
 	// Fetch all the closed windows from the state service to local cache first
-	tw.StateClient.FetchWindowState(keys, timestamps, []uint16{tw.StateID})
+	tw.StateClient.PrepareWindowStateBatch(keys, timestamps, []uint16{tw.StateID}, 0)
 
 	// Fire all closed window and emit the result
 	for i, key := range keys {
@@ -437,4 +441,30 @@ func (w *TumblingWindowIndex[K]) GetWindowsToBeFired(
 	}
 
 	return keys, timestamps
+}
+
+// Prefetch triggers async state fetch for next batch
+func (tw *TumblingWindow[IN, OUT, K, V]) Prefetch() {
+	if tw.StateClient.IsCacheDisabled() || !tw.StateClient.IsCrossBatchEnabled() {
+		return
+	}
+	nextBatch, _ := tw.Supplier.PeekWorkUnit()
+	if nextBatch == nil {
+		return
+	}
+
+	batch, ok := nextBatch.(*buffer.Batch[IN])
+	if !ok {
+		return
+	}
+
+	keys := make([]K, batch.TotalNumRecords)
+	windowStarts := make([]int64, batch.TotalNumRecords)
+	for i, record := range batch.Records[0:batch.TotalNumRecords] {
+		keys[i] = tw.KeyAssigner.GetKey(record)
+		windowStarts[i] = tw.getWindowStartTime(record.GetTimestamp())
+	}
+
+	nextGeneration := atomic.LoadUint64(&tw.batchGeneration) + 1
+	tw.StateClient.PrefetchWindowStateBatch(keys, windowStarts, []uint16{tw.StateID}, nextGeneration)
 }

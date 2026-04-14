@@ -5,6 +5,7 @@ import (
 	"log"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/CS-551/HoloStream/api/collector"
 	ka "github.com/CS-551/HoloStream/api/keyAssigner"
@@ -42,7 +43,8 @@ type CustomWindowJoin[OUT, IN1, IN2 tuple.Tuple, K comparable, V1 stateType.Stat
 
 	// UDF that takes the registered timer timestamp and output 0 or more
 	// output records
-	OnTimer func(int64, V1, V2, collector.Collector)
+	OnTimer         func(int64, V1, V2, collector.Collector)
+	batchGeneration uint64
 }
 
 // Type validation at compile time
@@ -68,7 +70,6 @@ func NewCustomWindowJoin[OUT, IN1, IN2 tuple.Tuple, K comparable, V1 stateType.S
 	/*************************** Timer & OnTimer ***************************/
 	onTimer func(int64, V1, V2, collector.Collector),
 ) *CustomWindowJoin[OUT, IN1, IN2, K, V1, V2] {
-
 	join := &CustomWindowJoin[OUT, IN1, IN2, K, V1, V2]{
 		StatefulOperatorBase2Upstream: NewStatefulOperatorBase2Upstream(
 			name,
@@ -108,6 +109,7 @@ func (w *CustomWindowJoin[OUT, IN1, IN2, K, V1, V2]) ProcessBatch(
 	workUnit buffer.WorkUnit,
 	subSupplierName string,
 ) {
+	generation := atomic.AddUint64(&w.batchGeneration, 1)
 
 	switch subSupplierName {
 	case w.UpstreamName1:
@@ -120,6 +122,7 @@ func (w *CustomWindowJoin[OUT, IN1, IN2, K, V1, V2]) ProcessBatch(
 			w.F1,
 			w.Timer,
 			w.Collector,
+			generation,
 		)
 	case w.UpstreamName2:
 		processBatchCustomWindowJoin(
@@ -131,6 +134,7 @@ func (w *CustomWindowJoin[OUT, IN1, IN2, K, V1, V2]) ProcessBatch(
 			w.F2,
 			w.Timer,
 			w.Collector,
+			generation,
 		)
 	default:
 		log.Fatalf(
@@ -144,7 +148,6 @@ func (w *CustomWindowJoin[OUT, IN1, IN2, K, V1, V2]) ProcessBatch(
 func (w *CustomWindowJoin[OUT, IN1, IN2, K, V1, V2]) ProcessProgressedWatermark(
 	wm *buffer.Watermark,
 ) {
-
 	sc := w.StateClient
 	// Get all timers that are expired. Keys and timestamps are in order of
 	// timestamp from low to high
@@ -209,7 +212,6 @@ func (w *CustomWindowJoin[OUT, IN1, IN2, K, V1, V2]) ProcessProgressedWatermark(
 func (w *CustomWindowJoin[OUT, IN1, IN2, K, V1, V2]) FetchMetadataForMigration(
 	affectedBuckets map[uint64]struct{},
 ) []byte {
-
 	keysExamined := make(map[K]uint64)
 	timersToBeTransferred := make(map[int64]map[K]bool)
 
@@ -217,7 +219,6 @@ func (w *CustomWindowJoin[OUT, IN1, IN2, K, V1, V2]) FetchMetadataForMigration(
 	// sender and receiver at the same time
 	w.metadataMigrateLock.Lock()
 	for timestamp, keys := range w.Timer.ActiveTimers {
-
 		for key := range keys {
 			bucketId, ok := keysExamined[key]
 			if !ok {
@@ -254,7 +255,6 @@ func (w *CustomWindowJoin[OUT, IN1, IN2, K, V1, V2]) FetchMetadataForMigration(
 func (w *CustomWindowJoin[OUT, IN1, IN2, K, V1, V2]) InsertMigratedMetadata(
 	metadata []byte,
 ) {
-
 	var receivedTimers map[int64]map[K]bool
 	if err := json.Unmarshal(metadata, &receivedTimers); err != nil {
 		log.Fatalln("Failed to deserialize migrated timers:", err)
@@ -264,7 +264,6 @@ func (w *CustomWindowJoin[OUT, IN1, IN2, K, V1, V2]) InsertMigratedMetadata(
 	// sender and receiver at the same time
 	w.metadataMigrateLock.Lock()
 	for timestamp, keys := range receivedTimers {
-
 		for key := range keys {
 			// Add the timer to local Timer
 			w.Timer.add(key, timestamp)
@@ -296,7 +295,6 @@ type TimerService interface {
 var _ TimerService = (*Timer[any])(nil)
 
 type Timer[K comparable] struct {
-
 	// Current key being processed - used internally to prepare RegisterTimer()
 	// API such that users don't need to pass in the key
 	currentKey K
@@ -332,7 +330,6 @@ func (t *Timer[K]) add(key K, timestamp int64) {
 
 // Remove an active timer
 func (t *Timer[K]) remove(key K, timestamp int64) {
-
 	if timersWithSameTimestamp, ok := t.ActiveTimers[timestamp]; ok {
 		delete(timersWithSameTimestamp, key)
 		if len(timersWithSameTimestamp) == 0 {
@@ -344,7 +341,6 @@ func (t *Timer[K]) remove(key K, timestamp int64) {
 // Get all timers that are expired given the current watermark. Returned keys
 // and timestamps are in order of timestamp from low to high
 func (t *Timer[K]) getExpiredTimers(curTime *buffer.Watermark) ([]K, []int64) {
-
 	sortedTimestamps := make([]int64, 0)
 	totalNumExpiredTimers := 0
 	for timestamp, keys := range t.ActiveTimers {
@@ -384,8 +380,8 @@ func processBatchCustomWindowJoin[IN tuple.Tuple, K comparable, V1 stateType.Sta
 	f func(IN, V1, V2, TimerService, collector.Collector),
 	timer *Timer[K],
 	collector collector.Collector,
+	generation uint64,
 ) {
-
 	batch, ok := workUnit.(*buffer.Batch[IN])
 	if !ok {
 		log.Fatalln("Failed to convert workUnit to Batch[IN]")
@@ -399,13 +395,12 @@ func processBatchCustomWindowJoin[IN tuple.Tuple, K comparable, V1 stateType.Sta
 
 	// Prefetch the batch state to memory before processing
 	if !sc.IsCacheDisabled() {
-		sc.FetchSimpleState(keys, []uint16{stateID1, stateID2})
+		sc.PrepareSimpleStateBatch(keys, []uint16{stateID1, stateID2}, generation)
 	}
 
 	var state1 V1
 	var state2 V2
 	for i, record := range batch.Records[0:batch.TotalNumRecords] {
-
 		if !sc.IsCacheDisabled() {
 
 			// Get state for current record
@@ -448,4 +443,42 @@ func processBatchCustomWindowJoin[IN tuple.Tuple, K comparable, V1 stateType.Sta
 	if !sc.IsCacheDisabled() {
 		sc.FlushSimpleState()
 	}
+}
+
+// Prefetch triggers async state fetch for next batch
+func (w *CustomWindowJoin[OUT, IN1, IN2, K, V1, V2]) Prefetch() {
+	if w.StateClient.IsCacheDisabled() || !w.StateClient.IsCrossBatchEnabled() {
+		return
+	}
+	nextBatch, subSupplierName := w.Supplier.PeekWorkUnit()
+	if nextBatch == nil {
+		return
+	}
+	nextGeneration := atomic.LoadUint64(&w.batchGeneration) + 1
+
+	var keys []K
+	switch subSupplierName {
+	case w.UpstreamName1:
+		batch, ok := nextBatch.(*buffer.Batch[IN1])
+		if !ok {
+			return
+		}
+		keys = make([]K, batch.TotalNumRecords)
+		for i, record := range batch.Records[0:batch.TotalNumRecords] {
+			keys[i] = w.KeyAssigner1.GetKey(record)
+		}
+	case w.UpstreamName2:
+		batch, ok := nextBatch.(*buffer.Batch[IN2])
+		if !ok {
+			return
+		}
+		keys = make([]K, batch.TotalNumRecords)
+		for i, record := range batch.Records[0:batch.TotalNumRecords] {
+			keys[i] = w.KeyAssigner2.GetKey(record)
+		}
+	default:
+		return
+	}
+
+	w.StateClient.PrefetchSimpleStateBatch(keys, []uint16{w.StateID1, w.StateID2}, nextGeneration)
 }
