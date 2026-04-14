@@ -221,6 +221,10 @@ func (sc *StateClient[K]) Setup(
 
 	for _, cache := range sc.cache {
 		cache.Setup(sc.allowIncrementalSerialization)
+		if sc.stateCacheMode == StateCacheModeCrossBatch {
+			cache.ConfigureSimpleEvictionPolicy(nil, config.CrossBatchCacheCapacity)
+			cache.ConfigureWindowEvictionPolicy(nil, config.CrossBatchCacheCapacity)
+		}
 	}
 }
 
@@ -1242,6 +1246,7 @@ func (sc *StateClient[K]) flushSimpleStateCrossBatch() (int, int, int) {
 			}
 			sc.cache[stateID].MarkClean(key)
 		}
+		sc.cache[stateID].EvictIfNeeded()
 	}
 
 	// Return the number of flushed keys
@@ -1520,6 +1525,7 @@ func (sc *StateClient[K]) flushSimpleStateCrossBatchFromContext(
 			}
 			sc.cache[stateID].MarkClean(key)
 		}
+		sc.cache[stateID].EvictIfNeeded()
 	}
 
 	numOverwrite := 0
@@ -1628,6 +1634,7 @@ func (sc *StateClient[K]) flushWindowStateCrossBatch() (int, int, int) {
 			}
 			sc.cache[stateID].MarkWindowStateClean(key, windowStart)
 		}
+		sc.cache[stateID].EvictIfNeeded()
 	}
 
 	// Return the number of flushed key+window pairs
@@ -1828,6 +1835,7 @@ func (sc *StateClient[K]) flushWindowStateCrossBatchFromContext(
 			}
 			sc.cache[stateID].MarkWindowStateClean(key, windowStart)
 		}
+		sc.cache[stateID].EvictIfNeeded()
 	}
 
 	numOverwrite := 0
