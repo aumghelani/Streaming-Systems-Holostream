@@ -11,9 +11,9 @@ import (
 )
 
 func TestCacheEvictionCorrectness(t *testing.T) {
-	config := configuration.Default()
+	config := configuration.ReadConfig()
 	config.CacheSize = 4
-	config.CachePolicy = "random"
+	log.Printf("[Test] Caching policy used %v", config.CachePolicy)
 	cache := stateCache.NewSimpleStateCache[
 		int64,
 		*stateType.ValueState[*tuple.Tuple1[int64]],
@@ -30,7 +30,7 @@ func TestCacheEvictionCorrectness(t *testing.T) {
 		serializedvalues1[i] = stateval.Serialize(stateval.GetTupleSizer(), stateval.GetTupleEncoder())
 	}
 	cache.SetSimpleStateCache(keys1, serializedvalues1)
-	log.Println(cache)
+	log.Printf("[Cache] %v", cache)
 	// verify if all the keys are in the cache
 	for _, key := range keys1 {
 		// Will throw error if key not present
@@ -47,7 +47,7 @@ func TestCacheEvictionCorrectness(t *testing.T) {
 		serializedvalues2[i] = stateval.Serialize(stateval.GetTupleSizer(), stateval.GetTupleEncoder())
 	}
 	cache.SetSimpleStateCache(keys2, serializedvalues2)
-	log.Println(cache)
+	log.Printf("[Cache] %v", cache)
 
 	// So the cache should now only have the new keys, verify all the keys
 	// present in the cache are the new keys
@@ -65,7 +65,7 @@ func TestCacheEvictionCorrectness(t *testing.T) {
 		serializedvalues3[i] = stateval.Serialize(stateval.GetTupleSizer(), stateval.GetTupleEncoder())
 	}
 	cache.SetSimpleStateCache(keys3, serializedvalues3)
-	log.Println(cache)
+	log.Printf("[Cache] %v", cache)
 
 	// So the cache should now only have the new keys, verify all the keys
 	// present in the cache are the new keys
