@@ -19,7 +19,7 @@ We have 2 state cache implementations:
 type StateCache[K comparable] interface {
 	// Setup at task placement time. Input: if allow incremental serialization
 	// at state flush (this is only needed for ListState with append-only)
-	Setup(bool)
+	Setup(bool, int64, string)
 
 	// Clear the cache: reset the cache map to nil.
 	// We adopt per-batch cache. CleanUp() is used to clear the cache before
@@ -65,7 +65,7 @@ type StateCache[K comparable] interface {
 
 	// Set cache with pre-fetched serialized values.
 	SetWindowStateCache([]K, []int64, [][]byte)
-	PutWindowStateFromSerialized(K, int64, []byte)
+	PutWindowStateFromSerialized(K, int64, []byte) (K, int64, any, bool)
 
 	// Identify state in the cache that needs to be flushed to StateService
 	// (updated since last fetch). This includes both updated states and states
@@ -92,8 +92,8 @@ type StateCache[K comparable] interface {
 
 	HasSimpleState(key K) bool
 	HasWindowState(key K, windowStart int64) bool
-	PutSimpleState(key K, value any)
-	PutSimpleStateFromSerialized(key K, serializedValue []byte)
+	PutSimpleState(key K, value any) (K, any, bool)
+	PutSimpleStateFromSerialized(key K, serializedValue []byte) (K, any, bool)
 	DeleteSimpleState(key K)
 	MarkClean(key K)
 	DeleteWindowState(key K, windowStart int64)
@@ -106,6 +106,10 @@ type StateCacheBase[V stateType.StateType] struct {
 	// ListState with append operation. If enabled and ListState update is
 	// append-only, we only serialize the newly appended values for flush.
 	allowIncrementalSerialization bool
+
+	// cache size limit (in terms of # unique keys, k-v pairs)
+	cacheSize int64
+	cachePolicy string  // "random" or "lru"
 
 	// Every StateCache can have different state types. We maintain Tuple
 	// codec functions for each StateCache.
@@ -123,13 +127,15 @@ func newStateCacheBase[V stateType.StateType]() *StateCacheBase[V] {
 ******************************************************************************/
 
 // Setup at runtime (task placement time) - init codec
-func (s *StateCacheBase[V]) setup(allowIncSerialization bool) {
+func (s *StateCacheBase[V]) setup(allowIncSerialization bool, cacheSize int64, cachePolicy string) {
 	var v V
 	v = v.New().(V)
 	s.valueEncoder = v.GetTupleEncoder()
 	s.valueDecoder = v.GetTupleDecoder()
 	s.valueSizer = v.GetTupleSizer()
 	s.allowIncrementalSerialization = allowIncSerialization
+	s.cachePolicy = cachePolicy
+	s.cacheSize = cacheSize
 }
 
 // Allocate a new state value and deserialize the serializedValue into it.

@@ -28,8 +28,8 @@ func NewWindowStateCache[K comparable, V stateType.StateType]() *WindowStateCach
 ******************************************************************************/
 
 // Setup at runtime (task placement time) - init codec
-func (s *WindowStateCache[K, V]) Setup(allowIncSerialization bool) {
-	s.StateCacheBase.setup(allowIncSerialization)
+func (s *WindowStateCache[K, V]) Setup(allowIncSerialization bool, cacheSize int64, cachePolicy string) {
+	s.StateCacheBase.setup(allowIncSerialization, cacheSize, cachePolicy)
 }
 
 // Clear the cache
@@ -192,11 +192,13 @@ func (s *WindowStateCache[K, V]) GetWindowState(
 	return nil
 }
 
+// updated to return (K, int64, any, bool)
 func (s *WindowStateCache[K, V]) PutWindowStateFromSerialized(
 	key K,
 	windowStart int64,
 	serializedValue []byte,
-) {
+) (K, int64, any, bool) {
+	
 	if s.cache == nil {
 		s.cache = make(map[K]map[int64]V)
 	}
@@ -204,6 +206,11 @@ func (s *WindowStateCache[K, V]) PutWindowStateFromSerialized(
 		s.cache[key] = make(map[int64]V)
 	}
 	s.cache[key][windowStart] = s.deserializeValue(serializedValue)
+
+	// add eviction logic for WindowStateCache 
+	
+	var emptyK K
+	return emptyK, 0, nil, false
 }
 
 func (s *WindowStateCache[K, V]) DeleteWindowState(key K, windowStart int64) {
@@ -260,12 +267,16 @@ func (s *WindowStateCache[K, V]) HasSimpleState(key K) bool {
 	return false
 }
 
-func (s *WindowStateCache[K, V]) PutSimpleState(key K, value any) {
+func (s *WindowStateCache[K, V]) PutSimpleState(key K, value any) (K, any, bool) {
 	log.Fatalln("PutSimpleState not implemented for WindowStateCache")
+	var emptyK K
+	return emptyK, nil, false
 }
 
-func (s *WindowStateCache[K, V]) PutSimpleStateFromSerialized(key K, serializedValue []byte) {
+func (s *WindowStateCache[K, V]) PutSimpleStateFromSerialized(key K, serializedValue []byte) (K, any, bool) {
 	log.Fatalln("PutSimpleStateFromSerialized not implemented for WindowStateCache")
+	var emptyK K
+	return emptyK, nil, false
 }
 
 func (s *WindowStateCache[K, V]) DeleteSimpleState(key K) {
