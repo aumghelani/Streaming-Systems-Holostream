@@ -220,15 +220,11 @@ func (sc *StateClient[K]) Setup(
 		config.StateBackendType != "memory"
 
 	for _, cache := range sc.cache {
-<<<<<<< HEAD
 		cache.Setup(sc.allowIncrementalSerialization, config.CacheSize, config.CachePolicy)
-=======
-		cache.Setup(sc.allowIncrementalSerialization)
 		if sc.stateCacheMode == StateCacheModeCrossBatch {
 			cache.ConfigureSimpleEvictionPolicy(nil, config.CrossBatchCacheCapacity)
 			cache.ConfigureWindowEvictionPolicy(nil, config.CrossBatchCacheCapacity)
 		}
->>>>>>> origin/feat/cross-batch
 	}
 }
 
@@ -904,13 +900,13 @@ func (sc *StateClient[K]) FetchSimpleState(keys []K, stateIDs []uint16) int {
 	for stateID, stateCache := range sc.cache {
 		if values, ok := serializedValues[stateID]; ok {
 			evictedKeys, evictedVals := stateCache.SetSimpleStateCache(sc.dedupedKeys, values)
-			// 
+			//
 			if len(evictedKeys) > 0 {
 				for i, evictedKey := range evictedKeys {
 					stateVal := evictedVals[i].(stateType.StateType) //  cast val to stateType
 					serializedKey, _ := sc.encodeSimpleKey(evictedKey, stateID)
 					serializedValue := stateVal.Serialize(stateVal.GetTupleSizer(), stateVal.GetTupleEncoder()) // serialize value
-					sc.stateService.SetOne(serializedKey, serializedValue) // flush to backend
+					sc.stateService.SetOne(serializedKey, serializedValue)                                      // flush to backend
 				}
 				continue
 			}

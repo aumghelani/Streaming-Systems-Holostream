@@ -11,15 +11,12 @@ import (
 type WindowStateCache[K comparable, V stateType.StateType] struct {
 	*StateCacheBase[V]
 
-<<<<<<< HEAD
 	cache map[K]map[int64]V
 
 	cacheSize int // Here the k-v size would probably mean the number of keys we hold in map
-=======
-	cache            map[K]map[int64]V
+
 	evictionPolicy   EvictionPolicy[WindowCacheKey[K]]
 	evictionCapacity int
->>>>>>> origin/feat/cross-batch
 }
 
 var _ StateCache[any] = (*WindowStateCache[any, stateType.StateType])(
@@ -83,7 +80,6 @@ func (s *WindowStateCache[K, V]) SetWindowStateCache(
 	timestamps []int64,
 	serializedValues [][]byte,
 ) {
-<<<<<<< HEAD
 	if s.cache == nil {
 		s.cache = make(map[K]map[int64]V)
 	}
@@ -95,10 +91,6 @@ func (s *WindowStateCache[K, V]) SetWindowStateCache(
 			removableKeys = append(removableKeys, cachedKey)
 		}
 	}
-=======
-	// Hard reset the cache
-	s.cache = make(map[K]map[int64]V)
->>>>>>> origin/feat/cross-batch
 
 	for i, key := range keys {
 		if _, exists := s.cache[key]; !exists && len(s.cache)+1 > s.cacheSize {
@@ -323,7 +315,7 @@ func (s *WindowStateCache[K, V]) MarkWindowStateClean(key K, windowStart int64) 
 func (s *WindowStateCache[K, V]) SetSimpleStateCache(
 	keys []K,
 	serializedValues [][]byte,
-) ([]K, []any) {  // added return keys & values slices
+) ([]K, []any) { // added return keys & values slices
 	log.Fatalln("SetSimpleStateCache not implemented")
 	return nil, nil
 }

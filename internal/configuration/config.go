@@ -174,14 +174,10 @@ func Default() *Configuration {
 		PebbleSyncOnWrite:       false,
 		TiKVAddr:                "192.168.1.101:2379",
 		StateMigrationChunkSize: 1048576,
-<<<<<<< HEAD
-		DisableStateCache:       true,
-		CacheSize:               256,
-		CachePolicy:             "random",
-=======
 		StateCacheMode:          "batch",
 		PrefetchBatch:           false,
->>>>>>> origin/feat/cross-batch
+		CacheSize:               256,
+		CachePolicy:             "random",
 		// Configs for key partitioning
 		NumBuckets:             1024,
 		HashFuncType:           "murmurhash",

@@ -97,6 +97,80 @@ func (s *SimpleStateCache[K, V]) evictRandom(nonRemovableKeys []K) {
 	}
 }
 
+// evictOne picks one key to evict based on the configured policy.
+// It's essentially evictLRU/evictRandom, but returns the evicted key and value
+// so the caller can flush dirty state before it's lost.
+// This is needed for cross-batch caching where evicted entries may not yet be flushed to backend.
+// Ideally we should merge evictOne/evictOneLRU/evictOneRandom with evictLRU/evictRandom
+// to avoid duplication, but leaving both sets as is to avoid potential regressions as
+// I try and merge everyones work.
+func (s *SimpleStateCache[K, V]) evictOne(nonRemovableKeys []K) (K, any, bool) {
+	switch s.StateCacheBase.cachePolicy {
+	case "lru":
+		return s.evictOneLRU(nonRemovableKeys)
+	case "random":
+		return s.evictOneRandom(nonRemovableKeys)
+	default:
+		return s.evictOneLRU(nonRemovableKeys)
+	}
+}
+
+// evictOneLRU is the "overloaded" evictLRU fucntion. It captures the
+// evicted key-value pair before removal so cross-batch callers can
+// write dirty state back to the backend.
+func (s *SimpleStateCache[K, V]) evictOneLRU(nonRemovableKeys []K) (K, any, bool) {
+	var emptyKey K
+	if s.accessHistory == nil {
+		return emptyKey, nil, false
+	}
+
+	lruElem := s.accessHistory.Back()
+
+	for lruElem != nil {
+		lruKey := lruElem.Value.(K)
+		if slices.Contains(nonRemovableKeys, lruKey) {
+			lruElem = lruElem.Prev()
+		} else {
+			val := s.cache[lruKey]
+			delete(s.cache, lruKey)
+			delete(s.keyHashmap, lruKey)
+			s.accessHistory.Remove(lruElem)
+			return lruKey, val, true
+		}
+	}
+	return emptyKey, nil, false
+}
+
+// evictOneRandom has same logic as evictRandom but captures the evicted pair
+// for dirty-write prevention in cross-batch mode.
+func (s *SimpleStateCache[K, V]) evictOneRandom(nonRemovableKeys []K) (K, any, bool) {
+	var emptyKey K
+	if len(s.cache) == 0 {
+		return emptyKey, nil, false
+	}
+
+	removableKeys := make([]K, 0)
+	for key := range s.cache {
+		if !slices.Contains(nonRemovableKeys, key) {
+			removableKeys = append(removableKeys, key)
+		}
+	}
+
+	if len(removableKeys) == 0 {
+		return emptyKey, nil, false
+	}
+
+	evictKey := removableKeys[rand.Intn(len(removableKeys))]
+
+	val := s.cache[evictKey]
+	delete(s.cache, evictKey)
+	if elem, ok := s.keyHashmap[evictKey]; ok {
+		s.accessHistory.Remove(elem)
+		delete(s.keyHashmap, evictKey)
+	}
+	return evictKey, val, true
+}
+
 /******************************************************************************
 						  Implement StateCache interface
 ******************************************************************************/
@@ -148,10 +222,13 @@ func (s *SimpleStateCache[K, V]) EvictIfNeeded() {
 func (s *SimpleStateCache[K, V]) SetSimpleStateCache(
 	keys []K,
 	serializedValues [][]byte,
-) {
+) ([]K, []any) {
 	if s.IsUnset() {
 		s.initializeCache()
 	}
+
+	evictedKeys := make([]K, 0)
+	evictedVals := make([]any, 0)
 
 	// Iterate over all keys in the batch
 	for i, key := range keys {
@@ -160,14 +237,10 @@ func (s *SimpleStateCache[K, V]) SetSimpleStateCache(
 		// If the key is new and we would exceed the configured size,
 		// evict an entry according to the selected policy
 		if !exists && int64(len(s.cache)+1) > s.StateCacheBase.cacheSize {
-			switch s.StateCacheBase.cachePolicy {
-			case "lru":
-				s.evictLRU(keys)
-			case "random":
-				s.evictRandom(keys)
-			default:
-				// Default to LRU
-				s.evictLRU(keys)
+			evictedKey, evictedVal, ok := s.evictOne(keys)
+			if ok {
+				evictedKeys = append(evictedKeys, evictedKey)
+				evictedVals = append(evictedVals, evictedVal)
 			}
 		}
 
@@ -186,6 +259,8 @@ func (s *SimpleStateCache[K, V]) SetSimpleStateCache(
 			s.keyHashmap[key] = elem
 		}
 	}
+
+	return evictedKeys, evictedVals
 }
 
 // Identify state in the cache that needs to be flushed to StateService
