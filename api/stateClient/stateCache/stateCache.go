@@ -21,6 +21,8 @@ type EvictionPolicy[T comparable] interface {
 	OnAccess(key T)
 	OnDelete(key T)
 	Reset()
+	Size() // number of keys in cache rn
+	Evict() (T, bool) // T: key to be evicted, bool is whether that key exists/ was found
 }
 
 type WindowCacheKey[K comparable] struct {
