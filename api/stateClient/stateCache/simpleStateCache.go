@@ -2,6 +2,7 @@ package stateCache
 
 import (
 	"log"
+	"strings"
 
 	"github.com/CS-551/HoloStream/api/stateClient/stateType"
 )
@@ -30,8 +31,18 @@ func NewSimpleStateCache[K comparable, V stateType.StateType]() *SimpleStateCach
 ******************************************************************************/
 
 // Setup at runtime (task placement time) - init codec
-func (s *SimpleStateCache[K, V]) Setup(allowIncSerialization bool) {
+func (s *SimpleStateCache[K, V]) Setup(allowIncSerialization bool, capacity int, policy string) {
 	s.setup(allowIncSerialization)
+	s.evictionCapacity = capacity
+	switch strings.ToLower(policy) { // config.CrossBatchEvictionPolicy
+    case "random":
+        s.evictionPolicy = NewRandomEvictionPolicy[K]()
+    case "lru":
+        s.evictionPolicy = NewLRUEvictionPolicy[K]()
+    default:
+        log.Printf("Unknown cache policy '%s', defaulting to LRU", policy)
+        s.evictionPolicy = NewLRUEvictionPolicy[K]()
+    }
 }
 
 // Clear the cache
