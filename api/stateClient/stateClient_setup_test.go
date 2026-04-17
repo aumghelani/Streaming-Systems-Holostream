@@ -14,6 +14,8 @@ func TestSetupEnablesPrefetchForCrossBatchMode(t *testing.T) {
 	config.StateBackendType = "memory"
 	config.StateCacheMode = string(StateCacheModeCrossBatch)
 	config.PrefetchBatch = false
+	config.CrossBatchCacheCapacity = 100 // added capacity and policy from config
+    config.CrossBatchEvictionPolicy = "lru"
 
 	sc := NewStateClient[int64](SimpleStateClient)
 	RegisterState[*stateType.ValueState[*tuple.Tuple1[int64]]](sc)
