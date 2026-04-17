@@ -35,14 +35,14 @@ func (s *SimpleStateCache[K, V]) Setup(allowIncSerialization bool, capacity int,
 	s.setup(allowIncSerialization)
 	s.evictionCapacity = capacity
 	switch strings.ToLower(policy) { // config.CrossBatchEvictionPolicy
-    case "random":
-        s.evictionPolicy = NewRandomEvictionPolicy[K]()
-    case "lru":
-        s.evictionPolicy = NewLRUEvictionPolicy[K]()
-    default:
-        log.Printf("Unknown cache policy '%s', defaulting to LRU", policy)
-        s.evictionPolicy = NewLRUEvictionPolicy[K]()
-    }
+	case "random":
+		s.evictionPolicy = NewRandomEvictionPolicy[K]()
+	case "lru":
+		s.evictionPolicy = NewLRUEvictionPolicy[K]()
+	default:
+		log.Printf("Unknown cache policy '%s', defaulting to LRU", policy)
+		s.evictionPolicy = NewLRUEvictionPolicy[K]()
+	}
 }
 
 // Clear the cache
@@ -75,19 +75,20 @@ func (s *SimpleStateCache[K, V]) ConfigureWindowEvictionPolicy(
 }
 
 // Cache eviction immplementation logic!!
-func (s *SimpleStateCache[K, V]) EvictIfNeeded() (K, any, bool) {  // returning key, value, and bool for stateClient flush / to prevent dirty write 
+func (s *SimpleStateCache[K, V]) EvictIfNeeded() (K, any, bool) { // returning key, value, and bool for stateClient flush / to prevent dirty write
 	var emptyKey K // filler in case we want to return empty k-v
 	// return if no eviction policy or cache capacity is set
 	if s.evictionPolicy == nil || s.evictionCapacity <= 0 {
 		return emptyKey, nil, false
 	}
-	// evict each key until cache is no longer above capacity
-	for s.evictionPolicy.Size() > s.evictionCapacity {
+	// evict key if above capacity
+	if s.evictionPolicy.Size() > s.evictionCapacity {
 		evictedKey, exists := s.evictionPolicy.Evict()
 		if exists {
 			val := s.cache[evictedKey]
 			delete(s.cache, evictedKey)
-			return evictedKey, val, true	 // must return these for stateClient flush (will check IsUpdated)
+			log.Printf("Evicted key: %v !", evictedKey)
+			return evictedKey, val, true // must return these for stateClient flush (will check IsUpdated)
 		}
 	}
 	return emptyKey, nil, false
@@ -99,11 +100,11 @@ func (s *SimpleStateCache[K, V]) EvictIfNeeded() (K, any, bool) {  // returning 
 func (s *SimpleStateCache[K, V]) SetSimpleStateCache(
 	keys []K,
 	serializedValues [][]byte,
-) {		// added return types
+) { // added return types
 	// Hard reset the cache
 	s.cache = make(map[K]V)
-	if s.evictionPolicy !=nil {
-		s.evictionPolicy.Reset()  // reset evictPolicy too
+	if s.evictionPolicy != nil {
+		s.evictionPolicy.Reset() // reset evictPolicy too
 	}
 
 	for i, key := range keys {
@@ -248,13 +249,13 @@ func (s *SimpleStateCache[K, V]) PutSimpleState(key K, value any) (K, any, bool)
 		if exists {
 			s.evictionPolicy.OnAccess(key)
 		} else {
-			s.evictionPolicy.OnInsert(key)  // moved this to case where key doesn't already exist
+			s.evictionPolicy.OnInsert(key) // moved this to case where key doesn't already exist
 		}
 	}
 	return s.EvictIfNeeded()
 }
 
-func (s *SimpleStateCache[K, V]) PutSimpleStateFromSerialized(key K, serializedValue []byte) (K, any, bool) {  // added return types
+func (s *SimpleStateCache[K, V]) PutSimpleStateFromSerialized(key K, serializedValue []byte) (K, any, bool) { // added return types
 	if s.cache == nil {
 		s.cache = make(map[K]V)
 	}
@@ -265,7 +266,7 @@ func (s *SimpleStateCache[K, V]) PutSimpleStateFromSerialized(key K, serializedV
 		if exists {
 			s.evictionPolicy.OnAccess(key)
 		} else {
-			s.evictionPolicy.OnInsert(key)  // moved this to case where key doesn't already exist
+			s.evictionPolicy.OnInsert(key) // moved this to case where key doesn't already exist
 		}
 	}
 	return s.EvictIfNeeded()
@@ -326,10 +327,10 @@ func (s *SimpleStateCache[K, V]) PutWindowStateFromSerialized(
 	key K,
 	windowStart int64,
 	serializedValue []byte,
-) (K, any, bool) {		// adding return
+) (K, any, bool) { // adding return
 	log.Fatalln("PutWindowStateFromSerialized not implemented")
 	var emptyKey K
-	return emptyKey, nil, false // adding return 
+	return emptyKey, nil, false // adding return
 }
 
 func (s *SimpleStateCache[K, V]) HasWindowState(key K, windowStart int64) bool {
