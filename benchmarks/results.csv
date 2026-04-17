@@ -1,0 +1,13 @@
+strategy,compute_mode,throughput_recs_per_sec,avg_batch_latency_ms,total_time_sec
+standard_caching,low,785089.70,0.83,62
+standard_caching,high,884978.32,0.89,63
+cache_disabled,low,898170.27,0.87,62
+cache_disabled,high,1012519.52,0.88,63
+standard_caching,low,335478.23,2.93,64
+standard_caching,high,212788.77,4.34,63
+cache_disabled,low,146047.32,4.20,63
+cache_disabled,high,149624.85,4.33,63
+standard_caching,low,0.00,0.00,95
+standard_caching,high,0.00,0.00,94
+cache_disabled,low,769339.87,0.80,63
+cache_disabled,high,1001351.21,0.89,63

@@ -219,8 +219,15 @@ func (sc *StateClient[K]) Setup(
 	sc.allowIncrementalSerialization = config.StateBackendType != "tikv" &&
 		config.StateBackendType != "memory"
 
+	// Change made by AG: Original call only passed 1 arg but the interface
+	// requires 3 (bool, int64, string) after the cache-eviction branch was
+	// integrated. This caused: "not enough arguments in call to cache.Setup".
+	// Old code:
+	// for _, cache := range sc.cache {
+	// 	cache.Setup(sc.allowIncrementalSerialization)
+	// }
 	for _, cache := range sc.cache {
-		cache.Setup(sc.allowIncrementalSerialization)
+		cache.Setup(sc.allowIncrementalSerialization, config.CacheSize, config.CachePolicy)
 	}
 }
 

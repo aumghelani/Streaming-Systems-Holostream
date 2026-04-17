@@ -71,9 +71,16 @@ TiKVAddr: 192.168.1.101:2379
 # State is truncated into chunks of this size for migration
 StateMigrationChunkSize: 1048576
 
-# TODO: add comments for statecachemode flag and prefetchbatch flag
+# Cache mode: "disabled" (per-record), "batch" (per-batch), "cross-batch" (retained)
 StateCacheMode: "batch"
 PrefetchBatch: false
+
+# Change made by AG: Added CacheSize and CachePolicy to match the params
+# required by StateCache.Setup(). Without these, stateClient.go cannot compile.
+# CacheSize: max unique keys in cache (0 = unlimited)
+# CachePolicy: eviction strategy ("lru" or "random")
+CacheSize: 0
+CachePolicy: "lru"
 
 ###############################################################################
 #                         Configs for key partitioning                        #

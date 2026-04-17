@@ -85,7 +85,15 @@ type Configuration struct {
 	// DisableStateCache bool `yaml:"DisableStateCache"`
 
 	StateCacheMode string `yaml:"StateCacheMode"`
-	PrefetchBatch  bool   `yaml:PrefetchBatch`
+	PrefetchBatch  bool   `yaml:"PrefetchBatch"`
+
+	// Change made by AG: Added CacheSize and CachePolicy fields.
+	// Reason: The cache eviction branch added cacheSize and cachePolicy params
+	// to the StateCache.Setup() interface, but the Configuration struct was
+	// never updated with these fields, causing a compile error in stateClient.go
+	// line 223 ("not enough arguments in call to cache.Setup").
+	CacheSize   int64  `yaml:"CacheSize"`
+	CachePolicy string `yaml:"CachePolicy"`
 
 	/**************************************************************************
 					  Key space partitioning related configs
@@ -162,6 +170,10 @@ func Default() *Configuration {
 		StateMigrationChunkSize: 1048576,
 		StateCacheMode:          "batch",
 		PrefetchBatch:           false,
+		// Change made by AG: defaults for new CacheSize/CachePolicy fields.
+		// 0 = unlimited cache, "lru" = least-recently-used eviction.
+		CacheSize:               0,
+		CachePolicy:             "lru",
 		// Configs for key partitioning
 		NumBuckets:             1024,
 		HashFuncType:           "murmurhash",
