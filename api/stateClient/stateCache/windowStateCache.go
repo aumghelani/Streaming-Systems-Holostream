@@ -63,7 +63,24 @@ func (s *WindowStateCache[K, V]) ConfigureWindowEvictionPolicy(
 	s.evictionCapacity = capacity
 }
 
-func (s *WindowStateCache[K, V]) EvictIfNeeded() {
+func (s *WindowStateCache[K, V]) EvictIfNeeded() (K, any, bool) {	// adding return key value bool; for dirty write prevention (for stateClient flush)
+	var emptyKey K // filler in case we want to return empty k-v
+	// return if no eviction policy or cache capacity is set
+	if s.evictionPolicy == nil || s.evictionCapacity <= 0 {
+		return emptyKey, nil, false
+	}
+	if s.evictionPolicy.Size() > s.evictionCapacity {
+		windowKey, exists := s.evictionPolicy.Evict()
+		if exists {
+			// using WindowCacheKey[K] {Key, WindowStart}
+			if windows, ok := s.cache[windowKey.Key]; ok {
+				val := windows[windowKey.WindowStart]
+				delete(windows, windowKey.WindowStart)
+				return windowKey.Key, val, true
+			}
+		}
+	}
+	return emptyKey, nil, false
 }
 
 // Reset the cache with fetched values.
@@ -226,20 +243,26 @@ func (s *WindowStateCache[K, V]) PutWindowStateFromSerialized(
 	key K,
 	windowStart int64,
 	serializedValue []byte,
-) {
+) (K, any, bool) {		// added return vals
 	if s.cache == nil {
 		s.cache = make(map[K]map[int64]V)
 	}
 	if _, ok := s.cache[key]; !ok {
 		s.cache[key] = make(map[int64]V)
 	}
+
+	// check if window exists already
+	_, exists := s.cache[key][windowStart]
 	s.cache[key][windowStart] = s.deserializeValue(serializedValue)
 	if s.evictionPolicy != nil {
-		s.evictionPolicy.OnInsert(WindowCacheKey[K]{
-			Key:         key,
-			WindowStart: windowStart,
-		})
+		windowKey := WindowCacheKey[K]{Key: key, WindowStart: windowStart}
+		if exists {
+			s.evictionPolicy.OnAccess(windowKey)
+		} else{
+			s.evictionPolicy.OnInsert(windowKey) // insert window key
+		}	
 	}
+	return s.EvictIfNeeded() // adding in case adding keys moves cache past capacity
 }
 
 func (s *WindowStateCache[K, V]) DeleteWindowState(key K, windowStart int64) {
@@ -302,12 +325,16 @@ func (s *WindowStateCache[K, V]) HasSimpleState(key K) bool {
 	return false
 }
 
-func (s *WindowStateCache[K, V]) PutSimpleState(key K, value any) {
+func (s *WindowStateCache[K, V]) PutSimpleState(key K, value any) (K, any, bool) { // adding return
 	log.Fatalln("PutSimpleState not implemented for WindowStateCache")
+	var keyK K
+	return keyK, nil, false // adding return
 }
 
-func (s *WindowStateCache[K, V]) PutSimpleStateFromSerialized(key K, serializedValue []byte) {
+func (s *WindowStateCache[K, V]) PutSimpleStateFromSerialized(key K, serializedValue []byte) (K, any, bool) { // adding return
 	log.Fatalln("PutSimpleStateFromSerialized not implemented for WindowStateCache")
+	var keyK K
+	return keyK, nil, false // adding return
 }
 
 func (s *WindowStateCache[K, V]) DeleteSimpleState(key K) {

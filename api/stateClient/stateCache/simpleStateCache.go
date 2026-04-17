@@ -63,7 +63,23 @@ func (s *SimpleStateCache[K, V]) ConfigureWindowEvictionPolicy(
 	_ = capacity
 }
 
-func (s *SimpleStateCache[K, V]) EvictIfNeeded() {
+// Cache eviction immplementation logic!!
+func (s *SimpleStateCache[K, V]) EvictIfNeeded() (K, any, bool) {  // returning key, value, and bool for stateClient flush / to prevent dirty write 
+	var emptyKey K // filler in case we want to return empty k-v
+	// return if no eviction policy or cache capacity is set
+	if s.evictionPolicy == nil || s.evictionCapacity <= 0 {
+		return emptyKey, nil, false
+	}
+	// evict each key until cache is no longer above capacity
+	for s.evictionPolicy.Size() > s.evictionCapacity {
+		evictedKey, exists := s.evictionPolicy.Evict()
+		if exists {
+			val := s.cache[evictedKey]
+			delete(s.cache, evictedKey)
+			return evictedKey, val, true	 // must return these for stateClient flush (will check IsUpdated)
+		}
+	}
+	return emptyKey, nil, false
 }
 
 // Reset the cache with fetched values.
@@ -72,13 +88,20 @@ func (s *SimpleStateCache[K, V]) EvictIfNeeded() {
 func (s *SimpleStateCache[K, V]) SetSimpleStateCache(
 	keys []K,
 	serializedValues [][]byte,
-) {
+) {		// added return types
 	// Hard reset the cache
 	s.cache = make(map[K]V)
+	if s.evictionPolicy !=nil {
+		s.evictionPolicy.Reset()  // reset evictPolicy too
+	}
 
 	for i, key := range keys {
 		stateVal := s.deserializeValue(serializedValues[i])
 		s.cache[key] = stateVal
+
+		if s.evictionPolicy != nil {
+			s.evictionPolicy.OnInsert(key)
+		}
 	}
 }
 
@@ -203,24 +226,38 @@ func (s *SimpleStateCache[K, V]) HasSimpleState(key K) bool {
 	return found
 }
 
-func (s *SimpleStateCache[K, V]) PutSimpleState(key K, value any) {
+func (s *SimpleStateCache[K, V]) PutSimpleState(key K, value any) (K, any, bool) { // added key, value, bool return
 	if s.cache == nil {
 		s.cache = make(map[K]V)
 	}
+	// check if key exists
+	_, exists := s.cache[key]
 	s.cache[key] = value.(V)
 	if s.evictionPolicy != nil {
-		s.evictionPolicy.OnInsert(key)
+		if exists {
+			s.evictionPolicy.OnAccess(key)
+		} else {
+			s.evictionPolicy.OnInsert(key)  // moved this to case where key doesn't already exist
+		}
 	}
+	return s.EvictIfNeeded()
 }
 
-func (s *SimpleStateCache[K, V]) PutSimpleStateFromSerialized(key K, serializedValue []byte) {
+func (s *SimpleStateCache[K, V]) PutSimpleStateFromSerialized(key K, serializedValue []byte) (K, any, bool) {  // added return types
 	if s.cache == nil {
 		s.cache = make(map[K]V)
 	}
+	// check if key exists
+	_, exists := s.cache[key]
 	s.cache[key] = s.deserializeValue(serializedValue)
 	if s.evictionPolicy != nil {
-		s.evictionPolicy.OnInsert(key)
+		if exists {
+			s.evictionPolicy.OnAccess(key)
+		} else {
+			s.evictionPolicy.OnInsert(key)  // moved this to case where key doesn't already exist
+		}
 	}
+	return s.EvictIfNeeded()
 }
 
 func (s *SimpleStateCache[K, V]) DeleteSimpleState(key K) {
@@ -278,8 +315,10 @@ func (s *SimpleStateCache[K, V]) PutWindowStateFromSerialized(
 	key K,
 	windowStart int64,
 	serializedValue []byte,
-) {
+) (K, any, bool) {		// adding return
 	log.Fatalln("PutWindowStateFromSerialized not implemented")
+	var emptyKey K
+	return emptyKey, nil, false // adding return 
 }
 
 func (s *SimpleStateCache[K, V]) HasWindowState(key K, windowStart int64) bool {
