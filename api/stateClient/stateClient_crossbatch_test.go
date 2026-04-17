@@ -58,7 +58,7 @@ func newCrossBatchMultiWindowStateClient() (*StateClient[int64], uint16, uint16)
 func TestCrossBatchSimpleStateEvictsDeletedKeys(t *testing.T) {
 	sc, stateID := newCrossBatchSimpleStateClient()
 
-	if fetched := sc.FetchSimpleState([]int64{1, 2}, []uint16{stateID}); fetched != 2 {
+	if fetched := sc.PrepareSimpleStateBatch([]int64{1, 2}, []uint16{stateID}); fetched != 2 {
 		t.Fatalf("expected 2 fetched keys on cold fetch, got %d", fetched)
 	}
 
@@ -68,7 +68,7 @@ func TestCrossBatchSimpleStateEvictsDeletedKeys(t *testing.T) {
 	state2.Set(tuple.NewTuple1(int64(22)))
 	sc.FlushSimpleState()
 
-	if fetched := sc.FetchSimpleState([]int64{1, 2}, []uint16{stateID}); fetched != 0 {
+	if fetched := sc.PrepareSimpleStateBatch([]int64{1, 2}, []uint16{stateID}); fetched != 0 {
 		t.Fatalf("expected cached fetch for both keys, got %d backend fetches", fetched)
 	}
 
@@ -76,7 +76,7 @@ func TestCrossBatchSimpleStateEvictsDeletedKeys(t *testing.T) {
 	state1.Clear()
 	sc.FlushSimpleState()
 
-	if fetched := sc.FetchSimpleState([]int64{1, 2}, []uint16{stateID}); fetched != 1 {
+	if fetched := sc.PrepareSimpleStateBatch([]int64{1, 2}, []uint16{stateID}); fetched != 1 {
 		t.Fatalf("expected only deleted key to miss cache, got %d backend fetches", fetched)
 	}
 
@@ -99,7 +99,7 @@ func TestCrossBatchSimpleFetchMissesWhenAnyRequestedStateMissing(t *testing.T) {
 	sc, stateID1, stateID2 := newCrossBatchMultiSimpleStateClient()
 	stateIDs := []uint16{stateID1, stateID2}
 
-	if fetched := sc.FetchSimpleState([]int64{1}, stateIDs); fetched != 2 {
+	if fetched := sc.PrepareSimpleStateBatch([]int64{1}, stateIDs); fetched != 2 {
 		t.Fatalf("expected cold fetch for both simple states, got %d", fetched)
 	}
 
@@ -117,7 +117,7 @@ func TestCrossBatchSimpleFetchMissesWhenAnyRequestedStateMissing(t *testing.T) {
 		t.Fatalf("expected second state to be removed from cache for asymmetric miss test")
 	}
 
-	if fetched := sc.FetchSimpleState([]int64{1}, stateIDs); fetched != 2 {
+	if fetched := sc.PrepareSimpleStateBatch([]int64{1}, stateIDs); fetched != 2 {
 		t.Fatalf("expected refetch for key when one requested state is missing, got %d", fetched)
 	}
 
@@ -139,14 +139,14 @@ func TestCrossBatchSimpleFetchMissesWhenAnyRequestedStateMissing(t *testing.T) {
 func TestCrossBatchWindowFetchPreservesExistingEntriesAcrossMisses(t *testing.T) {
 	sc, stateID := newCrossBatchWindowStateClient()
 
-	if fetched := sc.FetchWindowState([]int64{1}, []int64{10}, []uint16{stateID}); fetched != 1 {
+	if fetched := sc.PrepareSimpleStateBatch([]int64{1}, []int64{10}, []uint16{stateID}); fetched != 1 {
 		t.Fatalf("expected cold fetch for first window, got %d", fetched)
 	}
 	if !sc.cache[stateID].HasWindowState(1, 10) {
 		t.Fatalf("expected first window to be cached after fetch")
 	}
 
-	if fetched := sc.FetchWindowState([]int64{2, 3}, []int64{20, 30}, []uint16{stateID}); fetched != 2 {
+	if fetched := sc.PrepareSimpleStateBatch([]int64{2, 3}, []int64{20, 30}, []uint16{stateID}); fetched != 2 {
 		t.Fatalf("expected cold fetch for new windows, got %d", fetched)
 	}
 
@@ -163,7 +163,7 @@ func TestCrossBatchWindowFetchPreservesExistingEntriesAcrossMisses(t *testing.T)
 		}
 	}
 
-	if fetched := sc.FetchWindowState([]int64{1, 2, 3}, []int64{10, 20, 30}, []uint16{stateID}); fetched != 0 {
+	if fetched := sc.PrepareSimpleStateBatch([]int64{1, 2, 3}, []int64{10, 20, 30}, []uint16{stateID}); fetched != 0 {
 		t.Fatalf("expected all windows to hit cross-batch cache, got %d backend fetches", fetched)
 	}
 }
@@ -171,7 +171,7 @@ func TestCrossBatchWindowFetchPreservesExistingEntriesAcrossMisses(t *testing.T)
 func TestCrossBatchWindowStateEvictsDeletedWindows(t *testing.T) {
 	sc, stateID := newCrossBatchWindowStateClient()
 
-	if fetched := sc.FetchWindowState([]int64{1}, []int64{10}, []uint16{stateID}); fetched != 1 {
+	if fetched := sc.PrepareSimpleStateBatch([]int64{1}, []int64{10}, []uint16{stateID}); fetched != 1 {
 		t.Fatalf("expected cold fetch for first window, got %d", fetched)
 	}
 
@@ -179,7 +179,7 @@ func TestCrossBatchWindowStateEvictsDeletedWindows(t *testing.T) {
 	state.Set(tuple.NewTuple1(int64(11)))
 	sc.FlushWindowState()
 
-	if fetched := sc.FetchWindowState([]int64{1}, []int64{10}, []uint16{stateID}); fetched != 0 {
+	if fetched := sc.PrepareSimpleStateBatch([]int64{1}, []int64{10}, []uint16{stateID}); fetched != 0 {
 		t.Fatalf("expected cached fetch before deletion, got %d backend fetches", fetched)
 	}
 
@@ -191,7 +191,7 @@ func TestCrossBatchWindowStateEvictsDeletedWindows(t *testing.T) {
 		t.Fatalf("expected deleted window to be evicted from cross-batch cache")
 	}
 
-	if fetched := sc.FetchWindowState([]int64{1}, []int64{10}, []uint16{stateID}); fetched != 1 {
+	if fetched := sc.PrepareSimpleStateBatch([]int64{1}, []int64{10}, []uint16{stateID}); fetched != 1 {
 		t.Fatalf("expected deleted window to miss cache and refetch, got %d backend fetches", fetched)
 	}
 
@@ -204,7 +204,7 @@ func TestCrossBatchWindowStateEvictsDeletedWindows(t *testing.T) {
 func TestCrossBatchWindowStateMarksCleanAfterFlush(t *testing.T) {
 	sc, stateID := newCrossBatchWindowStateClient()
 
-	if fetched := sc.FetchWindowState([]int64{1}, []int64{10}, []uint16{stateID}); fetched != 1 {
+	if fetched := sc.PrepareSimpleStateBatch([]int64{1}, []int64{10}, []uint16{stateID}); fetched != 1 {
 		t.Fatalf("expected cold fetch for first window, got %d", fetched)
 	}
 
@@ -226,7 +226,7 @@ func TestCrossBatchWindowFetchMissesWhenAnyRequestedStateMissing(t *testing.T) {
 	sc, stateID1, stateID2 := newCrossBatchMultiWindowStateClient()
 	stateIDs := []uint16{stateID1, stateID2}
 
-	if fetched := sc.FetchWindowState([]int64{1}, []int64{10}, stateIDs); fetched != 2 {
+	if fetched := sc.PrepareSimpleStateBatch([]int64{1}, []int64{10}, stateIDs); fetched != 2 {
 		t.Fatalf("expected cold fetch for both window states, got %d", fetched)
 	}
 
@@ -244,7 +244,7 @@ func TestCrossBatchWindowFetchMissesWhenAnyRequestedStateMissing(t *testing.T) {
 		t.Fatalf("expected second state to be removed from cache for asymmetric miss test")
 	}
 
-	if fetched := sc.FetchWindowState([]int64{1}, []int64{10}, stateIDs); fetched != 2 {
+	if fetched := sc.PrepareSimpleStateBatch([]int64{1}, []int64{10}, stateIDs); fetched != 2 {
 		t.Fatalf("expected refetch for pair when one requested state is missing, got %d", fetched)
 	}
 
@@ -266,7 +266,7 @@ func TestCrossBatchWindowFetchMissesWhenAnyRequestedStateMissing(t *testing.T) {
 func TestWindowPrefetchPrepareConsumesExactMatch(t *testing.T) {
 	sc, stateID := newCrossBatchWindowStateClient()
 
-	if fetched := sc.FetchWindowState([]int64{1, 2}, []int64{10, 20}, []uint16{stateID}); fetched != 2 {
+	if fetched := sc.PrepareWindowStateBatch([]int64{1, 2}, []int64{10, 20}, []uint16{stateID}); fetched != 2 {
 		t.Fatalf("expected cold fetch for backend seed, got %d", fetched)
 	}
 	state1 := sc.GetWindowState(stateID, 1, 10).(*stateType.ValueState[*tuple.Tuple1[int64]])
@@ -302,7 +302,7 @@ func TestWindowPrefetchPrepareConsumesExactMatch(t *testing.T) {
 func TestWindowPrefetchDoesNotOverrideActiveFlushContext(t *testing.T) {
 	sc, stateID := newCrossBatchWindowStateClient()
 
-	if fetched := sc.FetchWindowState([]int64{1, 2}, []int64{10, 20}, []uint16{stateID}); fetched != 2 {
+	if fetched := sc.PrepareSimpleStateBatch([]int64{1, 2}, []int64{10, 20}, []uint16{stateID}); fetched != 2 {
 		t.Fatalf("expected cold fetch for backend seed, got %d", fetched)
 	}
 	state1 := sc.GetWindowState(stateID, 1, 10).(*stateType.ValueState[*tuple.Tuple1[int64]])
@@ -365,11 +365,11 @@ func TestWindowDeleteManyUsesActiveContext(t *testing.T) {
 	if !sc.cache[stateID].HasWindowState(2, 20) {
 		t.Fatalf("expected non-deleted window to remain cached")
 	}
-	deleted := FetchDirectWindowState[*stateType.ValueState[*tuple.Tuple1[int64]]](sc, 1, 10, stateID)
+	deleted := FetchDirectWindowState[*stateType.ValueState[*tuple.Tuple1[int64]], int64](sc, 1, 10, stateID)
 	if _, ok := deleted.Get(); ok {
 		t.Fatalf("expected deleted window to be removed from backend")
 	}
-	retained := FetchDirectWindowState[*stateType.ValueState[*tuple.Tuple1[int64]]](sc, 2, 20, stateID)
+	retained := FetchDirectWindowState[*stateType.ValueState[*tuple.Tuple1[int64]], int64](sc, 2, 20, stateID)
 	retainedVal, ok := retained.Get()
 	if !ok || retainedVal.V1 != 22 {
 		t.Fatalf("expected non-deleted window to remain in backend with value 22, got ok=%v value=%v", ok, retainedVal)
@@ -379,7 +379,7 @@ func TestWindowDeleteManyUsesActiveContext(t *testing.T) {
 func TestSimplePrefetchPrepareConsumesExactMatch(t *testing.T) {
 	sc, stateID := newCrossBatchSimpleStateClient()
 
-	if fetched := sc.FetchSimpleState([]int64{1, 2}, []uint16{stateID}); fetched != 2 {
+	if fetched := sc.PrepareSimpleStateBatch([]int64{1, 2}, []uint16{stateID}); fetched != 2 {
 		t.Fatalf("expected cold fetch for backend seed, got %d", fetched)
 	}
 	state1 := sc.GetSimpleState(stateID, 1).(*stateType.ValueState[*tuple.Tuple1[int64]])
@@ -415,7 +415,7 @@ func TestSimplePrefetchPrepareConsumesExactMatch(t *testing.T) {
 func TestSimplePrefetchDoesNotOverrideActiveFlushContext(t *testing.T) {
 	sc, stateID := newCrossBatchSimpleStateClient()
 
-	if fetched := sc.FetchSimpleState([]int64{1, 2}, []uint16{stateID}); fetched != 2 {
+	if fetched := sc.PrepareSimpleStateBatch([]int64{1, 2}, []uint16{stateID}); fetched != 2 {
 		t.Fatalf("expected cold fetch for backend seed, got %d", fetched)
 	}
 	state1 := sc.GetSimpleState(stateID, 1).(*stateType.ValueState[*tuple.Tuple1[int64]])

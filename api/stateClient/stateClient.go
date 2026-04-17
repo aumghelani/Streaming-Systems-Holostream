@@ -828,6 +828,22 @@ func (sc *StateClient[K]) PrefetchSimpleStateBatch(
 						StateClient APIs for Simple State
 ******************************************************************************/
 
+func (sc *StateClient[K]) handleEviction(stateID uint16, evictedKey K, evictedVal any) {
+	stateVal, ok := evictedVal.(stateType.StateType)
+	if !ok || !stateVal.HasValue() {
+		return
+	}
+	serializedKey, _ := sc.encodeSimpleKey(evictedKey, stateID)
+	if stateVal.IsUpdated() || (!sc.allowIncrementalSerialization && stateVal.IsAppended()) {
+		serializedValue := stateVal.Serialize(stateVal.GetTupleSizer(), stateVal.GetTupleEncoder())
+		sc.stateService.SetOne(serializedKey, serializedValue)
+	} else if stateVal.IsDeleted() {
+		sc.stateService.DeleteOne(serializedKey)
+	} else if stateVal.IsAppended() {
+		serializedValue := stateVal.SerializeInc(stateVal.GetTupleSizer(), stateVal.GetTupleEncoder()
+	}
+}
+
 // FetchSingleSimpleState is a thin wrapper around FetchSimpleState to fetch a
 // single record
 func (sc *StateClient[K]) FetchSingleSimpleState(
