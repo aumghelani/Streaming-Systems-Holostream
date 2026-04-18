@@ -16,8 +16,6 @@ We have 2 state cache implementations:
 - WindowStateCache: nested mapping from key to (timestamp to value)
 */
 
-
-// adding EvictionPolicy and WindowCacheKey from feat/cross-batch branch
 type EvictionPolicy[T comparable] interface {
 	OnInsert(key T)
 	OnAccess(key T)
@@ -35,7 +33,7 @@ type WindowCacheKey[K comparable] struct {
 type StateCache[K comparable] interface {
 	// Setup at task placement time. Input: if allow incremental serialization
 	// at state flush (this is only needed for ListState with append-only)
-	Setup(bool, int64, string)
+	Setup(bool, int, string)
 
 	// Clear the cache: reset the cache map to nil.
 	// We adopt per-batch cache. CleanUp() is used to clear the cache before
@@ -55,7 +53,7 @@ type StateCache[K comparable] interface {
 	**************************************************************************/
 
 	// Set cache with pre-fetched serialized values.
-	SetSimpleStateCache([]K, [][]byte) ([]K, []any) // changed to return slices of evicted keys & values
+	SetSimpleStateCache([]K, [][]byte)
 
 	// Identify state in the cache that needs to be flushed to StateService
 	// (updated since last fetch). This includes both updated states and states
@@ -86,7 +84,7 @@ type StateCache[K comparable] interface {
 
 	// configure cross batch cache eviction policy for window state cache
 	ConfigureWindowEvictionPolicy(policy EvictionPolicy[WindowCacheKey[K]], capacity int)
-	
+
 	// Set cache with pre-fetched serialized values.
 	SetWindowStateCache([]K, []int64, [][]byte)
 	PutWindowStateFromSerialized(K, int64, []byte) (K, any, bool)
@@ -131,10 +129,6 @@ type StateCacheBase[V stateType.StateType] struct {
 	// append-only, we only serialize the newly appended values for flush.
 	allowIncrementalSerialization bool
 
-	// cache size limit (in terms of # unique keys, k-v pairs)
-	cacheSize int64
-	cachePolicy string  // "random" or "lru"
-
 	// Every StateCache can have different state types. We maintain Tuple
 	// codec functions for each StateCache.
 	valueEncoder network.TupleEncoder
@@ -151,15 +145,13 @@ func newStateCacheBase[V stateType.StateType]() *StateCacheBase[V] {
 ******************************************************************************/
 
 // Setup at runtime (task placement time) - init codec
-func (s *StateCacheBase[V]) setup(allowIncSerialization bool, cacheSize int64, cachePolicy string) {
+func (s *StateCacheBase[V]) setup(allowIncSerialization bool) {
 	var v V
 	v = v.New().(V)
 	s.valueEncoder = v.GetTupleEncoder()
 	s.valueDecoder = v.GetTupleDecoder()
 	s.valueSizer = v.GetTupleSizer()
 	s.allowIncrementalSerialization = allowIncSerialization
-	s.cachePolicy = cachePolicy
-	s.cacheSize = cacheSize
 }
 
 // Allocate a new state value and deserialize the serializedValue into it.

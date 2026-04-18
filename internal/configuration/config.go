@@ -94,13 +94,6 @@ type Configuration struct {
 	CrossBatchEvictionPolicy string `yaml:"CrossBatchEvictionPolicy"`
 	CrossBatchCacheCapacity  int    `yaml:"CrossBatchCacheCapacity"`
 
-	// Size of the state cache per stateID in number of k-v pairs
-	CacheSize int64 `yaml:"CacheSize"`
-
-	// Policy by which cache will be evicted: "random", "lru"
-	// random or least recently used
-	CachePolicy string `yaml:"CachePolicy"`
-
 	/**************************************************************************
 					  Key space partitioning related configs
 	**************************************************************************/
@@ -176,8 +169,6 @@ func Default() *Configuration {
 		StateMigrationChunkSize: 1048576,
 		StateCacheMode:          "batch",
 		PrefetchBatch:           false,
-		CacheSize:               256,
-		CachePolicy:             "random",
 		// Configs for key partitioning
 		NumBuckets:             1024,
 		HashFuncType:           "murmurhash",
