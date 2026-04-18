@@ -13,6 +13,8 @@ func newCrossBatchSimpleStateClient() (*StateClient[int64], uint16) {
 	config := configuration.Default()
 	config.StateBackendType = "memory"
 	config.StateCacheMode = string(StateCacheModeCrossBatch)
+	config.CrossBatchCacheCapacity = 100
+	config.CrossBatchEvictionPolicy = "lru"
 
 	sc := NewStateClient[int64](SimpleStateClient)
 	stateID := RegisterState[*stateType.ValueState[*tuple.Tuple1[int64]]](sc)

@@ -220,7 +220,7 @@ func (sc *StateClient[K]) Setup(
 		config.StateBackendType != "memory"
 
 	for _, cache := range sc.cache {
-		cache.Setup(sc.allowIncrementalSerialization, config.CacheSize, config.CachePolicy)
+		cache.Setup(sc.allowIncrementalSerialization, config.CrossBatchCacheCapacity, config.CrossBatchEvictionPolicy)
 		if sc.stateCacheMode == StateCacheModeCrossBatch {
 			cache.ConfigureSimpleEvictionPolicy(nil, config.CrossBatchCacheCapacity)
 			cache.ConfigureWindowEvictionPolicy(nil, config.CrossBatchCacheCapacity)
@@ -392,6 +392,7 @@ func (sc *StateClient[K]) fetchSimpleStateCrossBatchFromContext(
 		if values, ok := serializedValues[stateID]; ok {
 			for i := range values {
 				key := missKeys[i]
+				//evictedKey, evictedVal, evictedBool := sc.cache[stateID].PutSimpleStateFromSerialized(key, values[i]) // save the vals returned by PutSimpleStateetc
 				if !sc.cache[stateID].HasSimpleState(key) {
 					sc.cache[stateID].PutSimpleStateFromSerialized(key, values[i])
 				}

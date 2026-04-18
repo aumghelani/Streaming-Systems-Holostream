@@ -23,6 +23,8 @@ type EvictionPolicy[T comparable] interface {
 	OnAccess(key T)
 	OnDelete(key T)
 	Reset()
+	Size() int // number of keys in cache rn
+	Evict() (T, bool) // T: key to be evicted, bool is whether that key exists/ was found
 }
 
 type WindowCacheKey[K comparable] struct {
@@ -45,7 +47,8 @@ type StateCache[K comparable] interface {
 	// unset cache.
 	IsUnset() bool
 
-	EvictIfNeeded() // run eviction when cross-batch caching on
+	// Runs eviction when cross batch caching is on
+	EvictIfNeeded() (K, any, bool) 		// adding return vals for dirty write prevention
 
 	/**************************************************************************
 							 APIs for SimpleStateCache
@@ -86,7 +89,7 @@ type StateCache[K comparable] interface {
 	
 	// Set cache with pre-fetched serialized values.
 	SetWindowStateCache([]K, []int64, [][]byte)
-	PutWindowStateFromSerialized(K, int64, []byte) (K, int64, any, bool)
+	PutWindowStateFromSerialized(K, int64, []byte) (K, any, bool)
 
 	// Identify state in the cache that needs to be flushed to StateService
 	// (updated since last fetch). This includes both updated states and states
