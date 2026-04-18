@@ -1,0 +1,4 @@
+experiment,avg_fetch_time_ms,avg_process_time_ms,avg_flush_time_ms,avg_total_batch_ms,avg_output_rate,avg_input_rate,avg_idle_pct,avg_backpressure_pct
+perf_batch_high_readwrite,0.0000,0.0177,0.0000,0.0460,1016.9492,1000.0000,0.6557,0.0006
+perf_crossbatch_high_readwrite,0.0182,0.0000,0.0000,0.0182,1017.2414,1000.0000,0.6533,0.0007
+perf_disabled_high_readwrite,0.9715,0.0886,0.5629,1.6532,1000.0000,1000.0000,0.6552,0.0010

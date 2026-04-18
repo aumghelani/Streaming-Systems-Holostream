@@ -1,0 +1,48 @@
+=== RUN   TestCorrectness_ManyCrossBatchCycles
+--- PASS: TestCorrectness_ManyCrossBatchCycles (0.00s)
+=== RUN   TestCorrectness_OverlappingKeysBetweenBatches
+--- PASS: TestCorrectness_OverlappingKeysBetweenBatches (0.00s)
+=== RUN   TestCorrectness_DisjointKeysBetweenBatches
+--- PASS: TestCorrectness_DisjointKeysBetweenBatches (0.00s)
+=== RUN   TestCorrectness_LRUEvictionUnderCapacity
+--- PASS: TestCorrectness_LRUEvictionUnderCapacity (0.00s)
+=== RUN   TestCorrectness_MixedSetAndDelete
+--- PASS: TestCorrectness_MixedSetAndDelete (0.00s)
+=== RUN   TestCorrectness_StalePrefetchIgnored
+--- PASS: TestCorrectness_StalePrefetchIgnored (0.00s)
+=== RUN   TestCorrectness_BatchModeResetsCache
+--- PASS: TestCorrectness_BatchModeResetsCache (0.00s)
+=== RUN   TestCorrectness_WindowCrossBatchManyBatches
+--- PASS: TestCorrectness_WindowCrossBatchManyBatches (0.00s)
+=== RUN   TestCorrectness_DuplicateKeysInBatch
+--- PASS: TestCorrectness_DuplicateKeysInBatch (0.00s)
+=== RUN   TestCrossBatchSimpleStateEvictsDeletedKeys
+--- PASS: TestCrossBatchSimpleStateEvictsDeletedKeys (0.00s)
+=== RUN   TestCrossBatchSimpleFetchMissesWhenAnyRequestedStateMissing
+--- PASS: TestCrossBatchSimpleFetchMissesWhenAnyRequestedStateMissing (0.00s)
+=== RUN   TestCrossBatchWindowFetchPreservesExistingEntriesAcrossMisses
+--- PASS: TestCrossBatchWindowFetchPreservesExistingEntriesAcrossMisses (0.00s)
+=== RUN   TestCrossBatchWindowStateEvictsDeletedWindows
+--- PASS: TestCrossBatchWindowStateEvictsDeletedWindows (0.00s)
+=== RUN   TestCrossBatchWindowStateMarksCleanAfterFlush
+--- PASS: TestCrossBatchWindowStateMarksCleanAfterFlush (0.00s)
+=== RUN   TestCrossBatchWindowFetchMissesWhenAnyRequestedStateMissing
+--- PASS: TestCrossBatchWindowFetchMissesWhenAnyRequestedStateMissing (0.00s)
+=== RUN   TestWindowPrefetchPrepareConsumesExactMatch
+--- PASS: TestWindowPrefetchPrepareConsumesExactMatch (0.00s)
+=== RUN   TestWindowPrefetchDoesNotOverrideActiveFlushContext
+--- PASS: TestWindowPrefetchDoesNotOverrideActiveFlushContext (0.00s)
+=== RUN   TestWindowDeleteManyUsesActiveContext
+--- PASS: TestWindowDeleteManyUsesActiveContext (0.00s)
+=== RUN   TestSimplePrefetchPrepareConsumesExactMatch
+--- PASS: TestSimplePrefetchPrepareConsumesExactMatch (0.00s)
+=== RUN   TestSimplePrefetchDoesNotOverrideActiveFlushContext
+--- PASS: TestSimplePrefetchDoesNotOverrideActiveFlushContext (0.00s)
+=== RUN   TestSetupEnablesPrefetchForCrossBatchMode
+--- PASS: TestSetupEnablesPrefetchForCrossBatchMode (0.00s)
+=== RUN   TestSetupLeavesPrefetchUnchangedOutsideCrossBatchMode
+--- PASS: TestSetupLeavesPrefetchUnchangedOutsideCrossBatchMode (0.00s)
+PASS
+ok  	github.com/CS-551/HoloStream/api/stateClient	0.326s
+?   	github.com/CS-551/HoloStream/api/stateClient/stateCache	[no test files]
+?   	github.com/CS-551/HoloStream/api/stateClient/stateType	[no test files]

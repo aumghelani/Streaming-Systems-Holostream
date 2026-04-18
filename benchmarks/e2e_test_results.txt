@@ -1,0 +1,34 @@
+=== E2E Test Results (Final) ===
+Date: Fri, Apr 17, 2026  3:43:36 PM
+
+=== RUN   TestE2E_Batch_ProcessesAllRecords
+--- PASS: TestE2E_Batch_ProcessesAllRecords (8.03s)
+PASS
+ok  	github.com/CS-551/HoloStream/query/test	16.231s
+
+=== RUN   TestE2E_Disabled_ProcessesAllRecords
+--- PASS: TestE2E_Disabled_ProcessesAllRecords (8.03s)
+PASS
+ok  	github.com/CS-551/HoloStream/query/test	16.020s
+
+=== RUN   TestE2E_CrossBatch_ProcessesAllRecords
+--- PASS: TestE2E_CrossBatch_ProcessesAllRecords (8.03s)
+PASS
+ok  	github.com/CS-551/HoloStream/query/test	16.122s
+
+=== RUN   TestE2E_MinWorkers_CrossBatch
+--- PASS: TestE2E_MinWorkers_CrossBatch (7.02s)
+PASS
+ok  	github.com/CS-551/HoloStream/query/test	15.203s
+
+=== RUN   TestE2E_MinWorkers_Batch
+--- PASS: TestE2E_MinWorkers_Batch (7.03s)
+PASS
+ok  	github.com/CS-551/HoloStream/query/test	15.314s
+
+=== RUN   TestE2E_ManyWorkers_CrossBatch
+--- PASS: TestE2E_ManyWorkers_CrossBatch (8.05s)
+PASS
+ok  	github.com/CS-551/HoloStream/query/test	16.063s
+
+=== Done ===
