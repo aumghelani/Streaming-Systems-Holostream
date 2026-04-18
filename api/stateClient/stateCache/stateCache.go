@@ -16,6 +16,8 @@ We have 2 state cache implementations:
 - WindowStateCache: nested mapping from key to (timestamp to value)
 */
 
+
+// adding EvictionPolicy and WindowCacheKey from feat/cross-batch branch
 type EvictionPolicy[T comparable] interface {
 	OnInsert(key T)
 	OnAccess(key T)
@@ -30,8 +32,7 @@ type WindowCacheKey[K comparable] struct {
 
 type StateCache[K comparable] interface {
 	// Setup at task placement time. Input: if allow incremental serialization
-	// at state flush (this is only needed for ListState with append-only),
-	// cache size limit, and cache eviction policy
+	// at state flush (this is only needed for ListState with append-only)
 	Setup(bool, int64, string)
 
 	// Clear the cache: reset the cache map to nil.
@@ -44,8 +45,7 @@ type StateCache[K comparable] interface {
 	// unset cache.
 	IsUnset() bool
 
-	// Runs eviction when cross batch caching is on
-	EvictIfNeeded()
+	EvictIfNeeded() // run eviction when cross-batch caching on
 
 	/**************************************************************************
 							 APIs for SimpleStateCache
@@ -83,10 +83,10 @@ type StateCache[K comparable] interface {
 
 	// configure cross batch cache eviction policy for window state cache
 	ConfigureWindowEvictionPolicy(policy EvictionPolicy[WindowCacheKey[K]], capacity int)
-
+	
 	// Set cache with pre-fetched serialized values.
 	SetWindowStateCache([]K, []int64, [][]byte)
-	PutWindowStateFromSerialized(K, int64, []byte)
+	PutWindowStateFromSerialized(K, int64, []byte) (K, int64, any, bool)
 
 	// Identify state in the cache that needs to be flushed to StateService
 	// (updated since last fetch). This includes both updated states and states
@@ -113,8 +113,8 @@ type StateCache[K comparable] interface {
 
 	HasSimpleState(key K) bool
 	HasWindowState(key K, windowStart int64) bool
-	PutSimpleState(key K, value any)
-	PutSimpleStateFromSerialized(key K, serializedValue []byte)
+	PutSimpleState(key K, value any) (K, any, bool)
+	PutSimpleStateFromSerialized(key K, serializedValue []byte) (K, any, bool)
 	DeleteSimpleState(key K)
 	MarkClean(key K)
 	DeleteWindowState(key K, windowStart int64)
@@ -128,11 +128,9 @@ type StateCacheBase[V stateType.StateType] struct {
 	// append-only, we only serialize the newly appended values for flush.
 	allowIncrementalSerialization bool
 
-	// cache size limit (in terms of unique keys/ k-v pairs)
+	// cache size limit (in terms of # unique keys, k-v pairs)
 	cacheSize int64
-
-	// Cache eviction policy: "random" or "lru"
-	cachePolicy string
+	cachePolicy string  // "random" or "lru"
 
 	// Every StateCache can have different state types. We maintain Tuple
 	// codec functions for each StateCache.

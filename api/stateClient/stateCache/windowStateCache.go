@@ -1,22 +1,32 @@
 package stateCache
 
 import (
+	"container/list"
 	"log"
-	"math/rand/v2"
+	"math/rand"
 	"slices"
 
 	"github.com/CS-551/HoloStream/api/stateClient/stateType"
 )
+
+// Adding helper struct to store both parts of 2d key in the list
+type windowKey[K comparable] struct {
+    key         K
+    windowStart int64
+}
 
 type WindowStateCache[K comparable, V stateType.StateType] struct {
 	*StateCacheBase[V]
 
 	cache map[K]map[int64]V
 
-	cacheSize int // Here the k-v size would probably mean the number of keys we hold in map
+	// Direct pointer to list elements for easier access
+	keyHashmap map[K]map[int64]*list.Element 	// nested map 
+	// Stores the keys in order of accessed times (most recent --> oldest)
+	accessHistory *list.List
 
-	evictionPolicy   EvictionPolicy[WindowCacheKey[K]]
-	evictionCapacity int
+	numWindows int64
+
 }
 
 var _ StateCache[any] = (*WindowStateCache[any, stateType.StateType])(
@@ -27,7 +37,10 @@ var _ StateCache[any] = (*WindowStateCache[any, stateType.StateType])(
 func NewWindowStateCache[K comparable, V stateType.StateType]() *WindowStateCache[K, V] {
 	return &WindowStateCache[K, V]{
 		StateCacheBase: newStateCacheBase[V](),
+		accessHistory: list.New(),
+		keyHashmap: make(map[K]map[int64]*list.Element),
 	}
+
 }
 
 /******************************************************************************
@@ -42,9 +55,9 @@ func (s *WindowStateCache[K, V]) Setup(allowIncSerialization bool, cacheSize int
 // Clear the cache
 func (s *WindowStateCache[K, V]) CleanUp() {
 	s.cache = nil
-	if s.evictionPolicy != nil {
-		s.evictionPolicy.Reset()
-	}
+	s.numWindows = 0
+	s.accessHistory = list.New()
+	s.keyHashmap = make(map[K]map[int64]*list.Element)
 }
 
 // Check if the cache is unset
@@ -80,17 +93,11 @@ func (s *WindowStateCache[K, V]) SetWindowStateCache(
 	timestamps []int64,
 	serializedValues [][]byte,
 ) {
-	if s.cache == nil {
-		s.cache = make(map[K]map[int64]V)
-	}
-
-	// Keys present in cache but not in input batch
-	removableKeys := []K{}
-	for cachedKey := range s.cache {
-		if !slices.Contains(keys, cachedKey) {
-			removableKeys = append(removableKeys, cachedKey)
-		}
-	}
+	// Hard reset the cache
+	s.cache = make(map[K]map[int64]V)
+	s.keyHashmap = make(map[K]map[int64]*list.Element)
+	s.accessHistory = list.New()
+	s.numWindows = 0
 
 	for i, key := range keys {
 		if _, exists := s.cache[key]; !exists && len(s.cache)+1 > s.cacheSize {
@@ -115,9 +122,22 @@ func (s *WindowStateCache[K, V]) SetWindowStateCache(
 		}
 
 		stateVal := s.deserializeValue(serializedValues[i])
+		windowStart := timestamps[i]
+
+		if _, ok := s.cache[key]; !ok {
+            s.cache[key] = make(map[int64]V)
+            s.keyHashmap[key] = make(map[int64]*list.Element)
+        }
 
 		if windows, ok := s.cache[key]; ok {
-			windows[timestamps[i]] = stateVal
+			//windows[timestamps[i]] = stateVal
+			if _, exists := windows[windowStart]; !exists {
+				s.numWindows++
+				wk := windowKey[K]{key: key, windowStart: windowStart}
+				element := s.accessHistory.PushFront(wk)
+				s.keyHashmap[key][timestamps[i]] = element
+			}
+			
 		} else {
 			s.cache[key] = make(map[int64]V)
 			s.cache[key][timestamps[i]] = stateVal
@@ -258,11 +278,13 @@ func (s *WindowStateCache[K, V]) GetWindowState(
 	return nil
 }
 
+// updated to return (K, int64, any, bool)
 func (s *WindowStateCache[K, V]) PutWindowStateFromSerialized(
 	key K,
 	windowStart int64,
 	serializedValue []byte,
-) {
+) (K, int64, any, bool) {
+	
 	if s.cache == nil {
 		s.cache = make(map[K]map[int64]V)
 	}
@@ -270,12 +292,11 @@ func (s *WindowStateCache[K, V]) PutWindowStateFromSerialized(
 		s.cache[key] = make(map[int64]V)
 	}
 	s.cache[key][windowStart] = s.deserializeValue(serializedValue)
-	if s.evictionPolicy != nil {
-		s.evictionPolicy.OnInsert(WindowCacheKey[K]{
-			Key:         key,
-			WindowStart: windowStart,
-		})
-	}
+
+	// add eviction logic for WindowStateCache 
+
+	var emptyK K
+	return emptyK, 0, nil, false
 }
 
 func (s *WindowStateCache[K, V]) DeleteWindowState(key K, windowStart int64) {
@@ -339,12 +360,16 @@ func (s *WindowStateCache[K, V]) HasSimpleState(key K) bool {
 	return false
 }
 
-func (s *WindowStateCache[K, V]) PutSimpleState(key K, value any) {
+func (s *WindowStateCache[K, V]) PutSimpleState(key K, value any) (K, any, bool) {
 	log.Fatalln("PutSimpleState not implemented for WindowStateCache")
+	var emptyK K
+	return emptyK, nil, false
 }
 
-func (s *WindowStateCache[K, V]) PutSimpleStateFromSerialized(key K, serializedValue []byte) {
+func (s *WindowStateCache[K, V]) PutSimpleStateFromSerialized(key K, serializedValue []byte) (K, any, bool) {
 	log.Fatalln("PutSimpleStateFromSerialized not implemented for WindowStateCache")
+	var emptyK K
+	return emptyK, nil, false
 }
 
 func (s *WindowStateCache[K, V]) DeleteSimpleState(key K) {
