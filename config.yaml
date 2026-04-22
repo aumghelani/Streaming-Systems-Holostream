@@ -75,7 +75,7 @@ TiKVAddr: 10.10.1.1:2379
 StateMigrationChunkSize: 1048576
 
 # TODO: add comments for statecachemode flag and prefetchbatch flag
-StateCacheMode: "batch"
+StateCacheMode: "cross-batch"
 PrefetchBatch: false
 
 CrossBatchEvictionPolicy: "lru"
