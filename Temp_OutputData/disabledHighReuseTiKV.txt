@@ -1,0 +1,36 @@
+---- All operator IDs in DB ----
+  testSink:1
+  testSourceOperator:0
+  testStatefulMapper:2
+
+Source OutputRate timestamps: {0: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]}
+Source OutputRate values: {0: array([1000., 1000., 1000., 1000., 1000., 1000., 1000., 1000., 1000.,
+       1000., 1000., 1000., 1000., 1000., 1000., 1000., 1000., 1000.,
+       1000., 1000., 1000., 1000., 1000., 1000., 1000., 1000., 1000.,
+       1000., 1000.])}
+
+Sink InputRate timestamps: {1: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]}
+Sink InputRate values: {1: array([16., 29., 28., 28., 27., 29., 28., 28., 29., 32., 30., 30., 31.,
+       29., 31., 31., 30., 31., 29., 27., 31., 30., 30., 29., 31., 30.,
+       31., 31., 31.])}
+
+----Per Batch Latency (testStatefulMapper)----
+FetchTime timestamps: {2: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]}
+FetchTime values: {2: array([nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan,
+       nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan,
+       nan, nan, nan])}
+
+ProcessTime timestamps: {2: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]}
+ProcessTime values: {2: array([nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan,
+       nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan,
+       nan, nan, nan])}
+
+FlushTime timestamps: {2: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]}
+FlushTime values: {2: array([nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan,
+       nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan,
+       nan, nan, nan])}
+
+TotalBatchTime timestamps: {2: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]}
+TotalBatchTime values: {2: array([nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan,
+       nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan,
+       nan, nan, nan])}
