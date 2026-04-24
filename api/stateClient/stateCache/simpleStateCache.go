@@ -74,6 +74,15 @@ func (s *SimpleStateCache[K, V]) ConfigureWindowEvictionPolicy(
 	_ = capacity
 }
 
+////// ADDING HELPER FUNCS TO SERIALIZE EVICTED VALUES FROM HERE (to use in stateClient)
+func (s *SimpleStateCache[K, V]) SerializeEvictedValue(val any) []byte {
+    return val.(V).Serialize(s.valueSizer, s.valueEncoder)
+}
+
+func (s *SimpleStateCache[K, V]) SerializeEvictedValueInc(val any) []byte {
+    return val.(V).SerializeInc(s.valueSizer, s.valueEncoder)
+}
+
 // Cache eviction immplementation logic!!
 func (s *SimpleStateCache[K, V]) EvictIfNeeded() (K, any, bool) { // returning key, value, and bool for stateClient flush / to prevent dirty write
 	var emptyKey K // filler in case we want to return empty k-v

@@ -358,6 +358,41 @@ func (sc *StateClient[K]) fetchSimpleStateBatchModeFromContext(
 	return numFetchedKeys
 }
 
+/////// ADDING HELPER FUNCS TO CHECK IF EVICTED K/V IS DIRTY & FLUSH TO STATE BACKEND
+
+// + local interface
+type EvictionSerializer interface {
+    SerializeEvictedValue(val any) []byte
+    SerializeEvictedValueInc(val any) []byte
+}
+
+func (sc *StateClient[K]) handleSimpleEviction(stateID uint16, evictedKey K, evictedVal any) {
+	val, ok := evictedVal.(stateType.StateType)
+	if !ok || !val.HasValue() {
+		return
+	}
+	// check if state was modified or appended locally (ie dirty)
+	if val.IsUpdated() || val.IsAppended() {
+		//log.Printf("caught dirty write during fetch, flushing key %v to backend", evictedKey)
+		serializedKey, _ := sc.encodeSimpleKey(evictedKey, stateID)
+		if serializer, ok := sc.cache[stateID].(EvictionSerializer); ok {
+			if val.IsUpdated() {
+				serializedData := serializer.SerializeEvictedValue(evictedVal)
+				sc.stateService.SetOne(serializedKey, serializedData)
+			} else if val.IsAppended() {
+				serializedData := serializer.SerializeEvictedValueInc(evictedVal)
+				sc.stateService.MergeOne(serializedKey, serializedData)
+			}
+	}
+		val.MarkClean()
+	} else if val.IsDeleted() {
+		serializedKey, _ := sc.encodeSimpleKey(evictedKey, stateID)
+		sc.stateService.DeleteOne(serializedKey)
+	}
+
+}
+
+
 func (sc *StateClient[K]) fetchSimpleStateCrossBatchFromContext(
 	ctx *simpleBatchContext[K],
 ) int {
@@ -401,9 +436,14 @@ func (sc *StateClient[K]) fetchSimpleStateCrossBatchFromContext(
 		if values, ok := serializedValues[stateID]; ok {
 			for i := range values {
 				key := missKeys[i]
-				//evictedKey, evictedVal, evictedBool := sc.cache[stateID].PutSimpleStateFromSerialized(key, values[i]) // save the vals returned by PutSimpleStateetc
 				if !sc.cache[stateID].HasSimpleState(key) {
-					sc.cache[stateID].PutSimpleStateFromSerialized(key, values[i])
+					//sc.cache[stateID].PutSimpleStateFromSerialized(key, values[i])
+					// save the vals returned by PutSimpleStateetc
+					evictedKey, evictedVal, isEvicted := sc.cache[stateID].PutSimpleStateFromSerialized(key, values[i]) 
+					if isEvicted {
+						sc.handleSimpleEviction(stateID, evictedKey, evictedVal)
+					}
+
 				}
 			}
 		}
@@ -786,7 +826,10 @@ func (sc *StateClient[K]) reconcileSimplePrefetchResult(
 			if sc.cache[stateID].HasSimpleState(key) {
 				continue
 			}
-			sc.cache[stateID].PutSimpleStateFromSerialized(key, values[i])
+			evictedKey, evictedVal, isEvicted := sc.cache[stateID].PutSimpleStateFromSerialized(key, values[i])
+			if isEvicted {
+				sc.handleSimpleEviction(stateID, evictedKey, evictedVal)
+			}
 			inserted++
 		}
 	}
@@ -1156,7 +1199,10 @@ func (sc *StateClient[K]) fetchSimpleStateCrossBatch(keys []K, stateIDs []uint16
 				key := missKeys[i]
 				// Only insert if not already in cache (defensive)
 				if !sc.cache[stateID].HasSimpleState(key) {
-					sc.cache[stateID].PutSimpleStateFromSerialized(key, values[i])
+					evictedKey, evictedVal, isEvicted := sc.cache[stateID].PutSimpleStateFromSerialized(key, values[i])
+					if isEvicted {
+						sc.handleSimpleEviction(stateID, evictedKey, evictedVal)
+					}
 				}
 			}
 		}
