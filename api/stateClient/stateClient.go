@@ -222,8 +222,17 @@ func (sc *StateClient[K]) Setup(
 	for _, cache := range sc.cache {
 		cache.Setup(sc.allowIncrementalSerialization, config.CrossBatchCacheCapacity, config.CrossBatchEvictionPolicy)
 		if sc.stateCacheMode == StateCacheModeCrossBatch {
-			cache.ConfigureSimpleEvictionPolicy(nil, config.CrossBatchCacheCapacity)
-			cache.ConfigureWindowEvictionPolicy(nil, config.CrossBatchCacheCapacity)
+			switch config.CrossBatchEvictionPolicy {
+			case "lru":
+				cache.ConfigureSimpleEvictionPolicy(stateCache.NewLRUEvictionPolicy[K](), config.CrossBatchCacheCapacity)
+				cache.ConfigureWindowEvictionPolicy(stateCache.NewLRUEvictionPolicy[stateCache.WindowCacheKey[K]](), config.CrossBatchCacheCapacity)
+			case "random":
+				cache.ConfigureSimpleEvictionPolicy(stateCache.NewRandomEvictionPolicy[K](), config.CrossBatchCacheCapacity)
+				cache.ConfigureWindowEvictionPolicy(stateCache.NewRandomEvictionPolicy[stateCache.WindowCacheKey[K]](), config.CrossBatchCacheCapacity)
+			default:
+				cache.ConfigureSimpleEvictionPolicy(stateCache.NewLRUEvictionPolicy[K](), config.CrossBatchCacheCapacity)
+				cache.ConfigureWindowEvictionPolicy(stateCache.NewLRUEvictionPolicy[stateCache.WindowCacheKey[K]](), config.CrossBatchCacheCapacity)
+			}
 		}
 	}
 }
