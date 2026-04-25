@@ -13,7 +13,7 @@ import (
 )
 
 func runExperiment(reuse string, mode string, cacheMode string, metricsDir string) {
-	config := configuration.ReadConfig()
+	config := configuration.ReadConfig("../../config.yaml")
 	config.StateCacheMode = cacheMode
 
 	_, _, _ = testutils.DeployJob(3, func() *dataflow.Dataflow {
@@ -27,7 +27,7 @@ func runExperiment(reuse string, mode string, cacheMode string, metricsDir strin
 }
 
 func TestHighReuse(t *testing.T) {
-	config := configuration.ReadConfig()
+	config := configuration.ReadConfig("../../config.yaml")
 
 	// modify to "readwrite", "appendonly", "appendwriteonly" accordingly
 	mode := "readwrite"
@@ -43,7 +43,7 @@ func TestHighReuse(t *testing.T) {
 }
 
 func TestLowReuse(t *testing.T) {
-	config := configuration.ReadConfig()
+	config := configuration.ReadConfig("../../config.yaml")
 
 	// modify to "readwrite", "appendonly", "appendwriteonly" accordingly
 	mode := "readwrite"

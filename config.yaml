@@ -55,7 +55,7 @@ CustomTaskPlacementFile: "./scripts/taskPlacement/customPlacement.txt"
 # Type of state backend ("memory", "pebble", "tikv")
 # If "pebble" is used, the default data path is data/pebble
 #StateBackendType: pebble
-StateBackendType: tikv
+StateBackendType: pebble
 # If "pebble" is used - config if to disable Write-Ahead Logging (WAL). WAL is
 # a mechanism to ensure durability and crash recovery by recording writes to a
 # log before applying them to the database

@@ -25,16 +25,21 @@ func main() {
 
 	switch os.Args[1] {
 	case "deploy":
-
+		if len(os.Args) != 3 {
+			log.Fatalln(
+				"Usage: ./client.go deploy <config-path>",
+			)
+		}
 		// Just deploy the job and return
 		log.Println("[Client INFO] Deploy the job ...")
-		deployJob()
+		configPath := os.Args[2]
+		deployJob(configPath)
 	case "rescale":
 
 		// Get target operator and target parallelism from command line args
-		if len(os.Args) != 4 {
+		if len(os.Args) != 5 {
 			log.Fatalln(
-				"Usage: ./client.go rescale <target-operator> <target-parallelism>",
+				"Usage: ./client.go rescale <target-operator> <target-parallelism> <config-path>",
 			)
 		}
 		targetOperator := os.Args[2]
@@ -45,17 +50,18 @@ func main() {
 
 		// Rescale the job
 		log.Println("[Client INFO] Rescale the job ...")
-		rescaleJob(targetOperator, targetParallelism)
+		configPath := os.Args[4]
+		rescaleJob(targetOperator, targetParallelism, configPath)
 	default:
 		log.Fatalf("Unknown action: %s\n", os.Args[1])
 	}
 }
 
 // Deploy the job
-func deployJob() {
+func deployJob(configPath string) {
 
 	// Connect to the coordinator API service
-	client := connectCoordinator()
+	client := connectCoordinator(configPath)
 
 	jobConfig := &pb.JobConfig{}
 	resp, err := client.RunJob(context.Background(), jobConfig)
@@ -68,10 +74,10 @@ func deployJob() {
 }
 
 // Rescale the job
-func rescaleJob(targetOperator string, targetParallelism int64) {
+func rescaleJob(targetOperator string, targetParallelism int64, configPath string) {
 
 	// Connect to the coordinator API service
-	client := connectCoordinator()
+	client := connectCoordinator(configPath)
 
 	rescaleConfig := &pb.RescaleConfig{
 		TargetRescaleOp:   targetOperator,
@@ -87,10 +93,10 @@ func rescaleJob(targetOperator string, targetParallelism int64) {
 }
 
 // Connect to Coordinator
-func connectCoordinator() pb.APIServiceClient {
+func connectCoordinator(configPath string) pb.APIServiceClient {
 
 	// Read config from config file
-	config := configuration.ReadConfig()
+	config := configuration.ReadConfig(configPath)
 
 	// Connect to the coordinator API service
 	conn, err := grpc.NewClient(

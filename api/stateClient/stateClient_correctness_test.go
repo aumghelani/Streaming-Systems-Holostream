@@ -38,8 +38,8 @@ func newConfiguredClient(cacheSize int64) (*StateClient[int64], uint16) {
 	config.StateCacheMode = string(StateCacheModeCrossBatch)
 	// Set cache size and policy via config so sc.Setup() forwards them
 	// to cache.Setup(allowInc, cacheSize, cachePolicy).
-	config.CacheSize = cacheSize
-	config.CachePolicy = "lru"
+	config.CrossBatchCacheCapacity = int(cacheSize)
+	config.CrossBatchEvictionPolicy = "lru"
 
 	sc := NewStateClient[int64](SimpleStateClient)
 	stateID := RegisterState[*stateType.ValueState[*tuple.Tuple1[int64]]](sc)
