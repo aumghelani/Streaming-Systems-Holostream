@@ -16,19 +16,41 @@ import (
 func TestSourceFunc(
 	rateLimiter *rateLimiter.RateLimiter,
 	reuseLevel string, // defining two modes for runnign experiments: high vs low reuseLevel
+	batchOverlap string, // "full", "partial", "none"; partial overlap is like 50$ overlap
+	cacheCapacity int,
 	maxRecords int,
 )	func(collector.Collector) {
 	return func(co collector.Collector) {
 		var uniqueKeyNum int64 = 0
 		var recordsEmitted = 0 
+		var batchIndex int = 0
+		// set the number of unique keys in the batch; making it less than cache capacity so it doesn't hurt throughput across the board
+		var uniqueKeysPerBatch int
+		if cacheCapacity > 0 {
+			uniqueKeysPerBatch = int(float64(cacheCapacity) * 0.7)   // unique keys per batch take 70% of cache capacity
+		} else {
+			uniqueKeysPerBatch = 100  // arbitrary filler
+		}
 		for recordsEmitted < maxRecords {
 			startTime := time.Now()	// get start time
 			eventRate := rateLimiter.GetRateLimit() // rate limit set in dataflow
+			//// adding key batch overlap option for 'high reuse' case (bc low reuse case has zero overlap bc there's no reuse even across batches)
+			var baseKey int64 = 0  // base for sliding start of key range
+			if reuseLevel == "high" {
+				shiftAmount := 0
+				if batchOverlap == "none" {  // totally unique keys between batches; no overlapping keys
+					shiftAmount = uniqueKeysPerBatch
+				} else if batchOverlap == "partial" {
+					shiftAmount = uniqueKeysPerBatch/2
+				} // else: "full" overlap, ie the same set of unique keys is reused across batches
+				baseKey = int64(batchIndex * shiftAmount)
+			}
+ 
 			currentEvent:= 0
 			for currentEvent < eventRate && recordsEmitted < maxRecords {
 				var key int64
 				if reuseLevel == "high"{
-					key = int64(rand.Intn(20)) // pre-specify number of unique keys for high reuse setting
+					key = baseKey + int64(rand.Intn(uniqueKeysPerBatch)) // pre-specify number of unique keys for high reuse setting
 				} else {
 					key = uniqueKeyNum
 					uniqueKeyNum ++		// new key every time; just incrementing the key number each time
