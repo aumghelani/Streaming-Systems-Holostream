@@ -26,8 +26,9 @@ make build || exit 1
 # 3. Distribute Files (Once per node)
 for node in "${NODES[@]}"; do
     echo "[Cluster] Syncing $node for user $USER_NAME..."
-    ssh -n "$node" "mkdir -p $REMOTE_PATH"
-    scp $BIN_DIR/worker "$CONFIG_FILE" "$node:$REMOTE_PATH/"
+    ssh -n "$node" "mkdir -p $REMOTE_PATH/bin"
+    scp $BIN_DIR/worker "$node:$REMOTE_PATH/bin/"
+    scp "$CONFIG_FILE" "$node:$REMOTE_PATH/"
 done
 
 # 4. Start Coordinator
@@ -46,7 +47,7 @@ for (( i=0; i<$TOTAL_WORKERS; i++ )); do
     echo "[Cluster] Starting Worker $i on $TARGET_NODE (User: $USER_NAME, Port: $DATA_PORT)..."
     
     # We use the dynamic USER_NAME in the SSH string as well
-    ssh -n -f "$USER_NAME@$TARGET_NODE" "cd $REMOTE_PATH && nohup ./worker $DATA_PORT $STATE_PORT $CONFIG_FILE > $WORKER_LOG 2>&1 &"
+    ssh -n -f "$USER_NAME@$TARGET_NODE" "cd $REMOTE_PATH && nohup ./bin/worker $DATA_PORT $STATE_PORT $CONFIG_FILE > $WORKER_LOG 2>&1 &"
     
     ((DATA_PORT++))
     ((STATE_PORT++))
