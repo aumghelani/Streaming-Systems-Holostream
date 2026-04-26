@@ -113,7 +113,7 @@ func runE2ECorrectnessTest(t *testing.T, cacheMode string, reuseLevel string, ma
 	t.Helper()
 	resetSinkCounter()
 
-	config := configuration.ReadConfig()
+	config := configuration.ReadConfig("../../config.yaml")
 	config.StateCacheMode = cacheMode
 
 	log.Printf("[E2E] Starting correctness test: cache=%s, reuse=%s, records=%d, workers=%d",
@@ -212,7 +212,7 @@ func TestE2E_AppendOnly_AllModes(t *testing.T) {
 		t.Run("appendonly_"+mode, func(t *testing.T) {
 			resetSinkCounter()
 
-			config := configuration.ReadConfig()
+			config := configuration.ReadConfig("../../config.yaml")
 			config.StateCacheMode = mode
 			maxRecords := 3000
 
@@ -244,7 +244,7 @@ func TestE2E_WriteOnly_AllModes(t *testing.T) {
 	for _, mode := range modes {
 		mode := mode
 		t.Run("writeonly_"+mode, func(t *testing.T) {
-			config := configuration.ReadConfig()
+			config := configuration.ReadConfig("../../config.yaml")
 			config.StateCacheMode = mode
 
 			_, _, _ = testutils.DeployJob(3, func() *dataflow.Dataflow {

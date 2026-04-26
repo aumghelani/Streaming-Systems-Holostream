@@ -11,15 +11,15 @@ import (
 )
 
 func TestCacheEvictionCorrectness(t *testing.T) {
-	config := configuration.ReadConfig()
-	config.CacheSize = 4
-	log.Printf("[Test] Caching policy used %v", config.CachePolicy)
+	config := configuration.ReadConfig("../../config.yaml")
+	config.CrossBatchCacheCapacity = 4
+	log.Printf("[Test] Caching policy used %v", config.CrossBatchEvictionPolicy)
 	cache := stateCache.NewSimpleStateCache[
 		int64,
 		*stateType.ValueState[*tuple.Tuple1[int64]],
 	]()
 
-	cache.Setup(false, config.CacheSize, config.CachePolicy)
+	cache.Setup(false, config.CrossBatchCacheCapacity, config.CrossBatchEvictionPolicy)
 
 	// Populate with CacheSize unique keys
 	keys1 := []int64{1, 2, 3, 4}

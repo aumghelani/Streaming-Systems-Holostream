@@ -12,14 +12,15 @@ import (
 
 func main() {
 
-	if len(os.Args) != 1 && len(os.Args) != 3 {
+	if len(os.Args) != 1 && len(os.Args) != 2 {
 		log.Fatalln(
-			"Usage: ./coordinator <optional: query-name> <optional: query-config-file>",
+			"Usage: ./coordinator <query-config-file>",
 		)
 	}
 
 	// Read config from config file
-	config := configuration.ReadConfig()
+	configPath := os.Args[1]
+	config := configuration.ReadConfig(configPath)
 
 	// Get the user-defined dataflow
 	var df *dataflow.Dataflow

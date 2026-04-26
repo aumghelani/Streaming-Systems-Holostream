@@ -54,8 +54,8 @@ CustomTaskPlacementFile: "./scripts/taskPlacement/customPlacement.txt"
 
 # Type of state backend ("memory", "pebble", "tikv")
 # If "pebble" is used, the default data path is data/pebble
+#StateBackendType: pebble
 StateBackendType: pebble
-
 # If "pebble" is used - config if to disable Write-Ahead Logging (WAL). WAL is
 # a mechanism to ensure durability and crash recovery by recording writes to a
 # log before applying them to the database
@@ -68,14 +68,14 @@ PebbleMemTableSize: 67108864
 PebbleSyncOnWrite: false
 
 # If "tikv" is used - config DB address
-TiKVAddr: 192.168.1.101:2379
-
+#TiKVAddr: 192.168.1.101:2379
+TiKVAddr: 10.10.1.1:2379
 # [State Comm Service] State migration gRPC message chunk size (1MB)
 # State is truncated into chunks of this size for migration
 StateMigrationChunkSize: 1048576
 
 # TODO: add comments for statecachemode flag and prefetchbatch flag
-StateCacheMode: "batch"
+StateCacheMode: "disabled"
 PrefetchBatch: false
 
 CrossBatchEvictionPolicy: "lru"

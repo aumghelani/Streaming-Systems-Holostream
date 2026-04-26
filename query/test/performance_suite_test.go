@@ -38,13 +38,13 @@ import (
 
 // ExperimentConfig holds all parameters for one benchmark run.
 type ExperimentConfig struct {
-	Name       string // unique name for results directory
-	CacheMode  string // "disabled", "batch", "cross-batch"
-	ReuseLevel string // "high" (20 keys) or "low" (unique keys)
-	Mode       string // "readwrite", "appendonly", "appendwriteonly"
-	EventRate  int    // records per second emitted by source
-	MaxRecords int    // total records before source stops
-	NumWorkers int    // number of worker processes
+	Name       string        // unique name for results directory
+	CacheMode  string        // "disabled", "batch", "cross-batch"
+	ReuseLevel string        // "high" (20 keys) or "low" (unique keys)
+	Mode       string        // "readwrite", "appendonly", "appendwriteonly"
+	EventRate  int           // records per second emitted by source
+	MaxRecords int           // total records before source stops
+	NumWorkers int           // number of worker processes
 	Duration   time.Duration // how long to collect metrics
 }
 
@@ -82,7 +82,7 @@ func defaultExperiments() []ExperimentConfig {
 func runBenchmarkExperiment(t *testing.T, cfg ExperimentConfig) {
 	t.Helper()
 
-	config := configuration.ReadConfig()
+	config := configuration.ReadConfig("../../config.yaml")
 	config.StateCacheMode = cfg.CacheMode
 
 	resultsDir := fmt.Sprintf("../savedresults/perf_%s", cfg.Name)
