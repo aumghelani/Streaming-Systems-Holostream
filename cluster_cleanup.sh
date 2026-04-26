@@ -1,7 +1,14 @@
 #!/bin/bash
 
+if [ $# -lt 1 ]; then
+    echo "Usage: $0 <username>"
+    echo "Example: $0 sanyamj"
+    exit 1
+fi
+
 NODES=("node1" "node2" "node3")
-REMOTE_PATH="/users/sanyamj/HoloStream-Team-5"
+USER_NAME=${1:-$USER}
+REMOTE_PATH="/users/$USER_NAME/HoloStream-Team-5"
 
 echo "[Local] Killing Coordinator..."
 pkill -f "./bin/coordinator"
