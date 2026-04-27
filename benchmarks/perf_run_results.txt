@@ -1,0 +1,32 @@
+=== Performance Benchmark Run ===
+Date: Mon, Apr 27, 2026 11:59:44 AM
+
+[TestPerf_Batch_HighReuse_ReadWrite] PASS
+[TestPerf_Disabled_HighReuse_ReadWrite] PASS
+[TestPerf_CrossBatch_HighReuse_ReadWrite] PASS
+[TestPerf_Batch_LowReuse_ReadWrite] PASS
+[TestPerf_Disabled_LowReuse_ReadWrite] PASS
+[TestPerf_CrossBatch_LowReuse_ReadWrite] PASS
+[TestPerf_HighRate_Batch] PASS
+[TestPerf_HighRate_CrossBatch] PASS
+
+=== Summary ===
+Total: 8
+Passed: 8
+Failed: 0
+[WARN] matplotlib not installed. Charts will be skipped.
+       Install with: pip install matplotlib
+Found 8 experiment(s):
+  - perf_batch_high_readwrite
+  - perf_batch_high_readwrite_5k
+  - perf_batch_low_readwrite
+  - perf_crossbatch_high_readwrite
+  - perf_crossbatch_high_readwrite_5k
+  - perf_crossbatch_low_readwrite
+  - perf_disabled_high_readwrite
+  - perf_disabled_low_readwrite
+[OK] Summary CSV written to benchmarks/summary.csv
+
+[DONE] Analysis complete.
+  CSV: benchmarks/summary.csv
+  Charts: graphs/
