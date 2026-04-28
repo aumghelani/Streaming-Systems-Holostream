@@ -42,7 +42,6 @@ var _ StateType = (*ListState[tuple.Tuple])(nil)
 // Create a new ListState instance with initial values. Creating a new instance
 // by user is always considered as an update that needs to be eventually flushed
 func NewListState[V tuple.Tuple](vals []V) *ListState[V] {
-
 	// TODO: your code here
 
 	// initialize new ListState instance
@@ -62,14 +61,12 @@ func NewListState[V tuple.Tuple](vals []V) *ListState[V] {
 
 // Get the full list of values
 func (v *ListState[V]) Get() []V {
-
 	// TODO: your code here
 	if !v.hasValue {
 		return []V{}
 	} else {
 		return v.fullList
 	}
-
 }
 
 // Overwrite the list with new values
@@ -78,7 +75,6 @@ func (v *ListState[V]) Get() []V {
 // flush the updated state to the state service. Therefore, users must call
 // Update() after modifying the list to ensure the update is tracked and flushed
 func (v *ListState[V]) Update(vals []V) {
-
 	// TODO: your code here
 	v.fullList = vals
 	v.hasValue = len(vals) != 0
@@ -93,7 +89,6 @@ func (v *ListState[V]) Update(vals []V) {
 // -only optimizations. Users must call Add()/AddAll() to ensure the append is
 // tracked as incremental updates
 func (v *ListState[V]) Add(val V) {
-
 	// TODO: your code here
 	v.fullList = append(v.fullList, val)
 	v.hasValue = true
@@ -102,7 +97,6 @@ func (v *ListState[V]) Add(val V) {
 
 // Append multiple values to the list
 func (v *ListState[V]) AddAll(vals []V) {
-
 	// TODO: your code here
 	for _, item := range vals {
 		v.Add(item)
@@ -117,7 +111,6 @@ func (v *ListState[V]) AddAll(vals []V) {
 // method instead of a instance method because it's used for allocating new
 // instances based on an existing instance
 func (v *ListState[V]) New() StateType {
-
 	// TODO: your code here
 	emptyState := &ListState[V]{
 		StateTypeBase:   &StateTypeBase[V]{},
@@ -130,7 +123,6 @@ func (v *ListState[V]) New() StateType {
 
 // Check if there is any append operation (Add/AddAll) in the update
 func (v *ListState[V]) IsAppended() bool {
-
 	// TODO: your code here
 	return len(v.incrementalList) > 0
 }
@@ -141,7 +133,6 @@ func (v *ListState[V]) Deserialize(
 	tupleDecoder network.TupleDecoder,
 	stateInBytes []byte,
 ) {
-
 	// TODO: your code here
 
 	// init empty list and offset
@@ -158,16 +149,15 @@ func (v *ListState[V]) Deserialize(
 		// create temp buffer, copy remaining bytes
 		remainingBytes := len(stateInBytes) - offset
 		tempBuffer := make([]byte, remainingBytes)
-		for i := 0; i < remainingBytes; i++ {
+		for i := range remainingBytes {
 			tempBuffer[i] = stateInBytes[offset+i]
 		}
 
 		// decode tuple from the temporary buffer
 		bytesRead, err := tupleDecoder(tuple, tempBuffer)
 		if err != nil {
-			//panic("error in tuple decoding!")
+			// panic("error in tuple decoding!")
 			print("error in tuple decoding!")
-
 		}
 
 		// add decoded tuple to list and update offset
@@ -188,7 +178,7 @@ func (v *ListState[V]) serializeList(
 ) []byte {
 	// Calculate total size needed
 	totalSize := 0
-	for i := 0; i < len(list); i++ {
+	for i := range list {
 		tuple := list[i]
 		// Add up sizes of single tuples by calling tupleSizer
 		totalSize += tupleSizer(tuple)
@@ -198,14 +188,14 @@ func (v *ListState[V]) serializeList(
 
 	// Encode each tuple into buffer
 	offset := 0
-	for i := 0; i < len(list); i++ {
+	for i := range list {
 		tuple := list[i]
 
 		tupleSize := tupleSizer(tuple)
 		tempBuffer := make([]byte, totalSize-offset)
 		tupleEncoder(tuple, tempBuffer) // Returns the # of bytes used
 
-		for j := 0; j < tupleSize; j++ {
+		for j := range tupleSize {
 			buffer[offset+j] = tempBuffer[j]
 		}
 		offset += tupleSize
@@ -220,7 +210,6 @@ func (v *ListState[V]) Serialize(
 	tupleSizer network.TupleSizer,
 	tupleEncoder network.TupleEncoder,
 ) []byte {
-
 	// TODO: your code here
 	// calling helper with fullList as parameter
 	return v.serializeList(v.fullList, tupleSizer, tupleEncoder)
@@ -233,7 +222,6 @@ func (v *ListState[V]) SerializeInc(
 	tupleSizer network.TupleSizer,
 	tupleEncoder network.TupleEncoder,
 ) []byte {
-
 	// TODO: your code here
 
 	// calling helper with incrementalList as parameter
@@ -242,7 +230,6 @@ func (v *ListState[V]) SerializeInc(
 
 // Self setup by deep copy another ListState instance
 func (v *ListState[V]) CopyFrom(other StateType) {
-
 	// TODO: your code here
 
 	// Try to convert other to concrete type *ListState[V] for typecheck
@@ -260,18 +247,14 @@ func (v *ListState[V]) CopyFrom(other StateType) {
 	// loop and copy over the fullList
 	v.fullList = make([]V, len(otherListState.fullList))
 
-	for i := 0; i < len(otherListState.fullList); i++ {
-		v.fullList[i] = otherListState.fullList[i]
-	}
+	copy(v.fullList, otherListState.fullList)
 
 	// loop and copy over incremental list
 	if len(otherListState.incrementalList) != 0 {
 
 		v.incrementalList = make([]V, len(otherListState.incrementalList))
 
-		for i := 0; i < len(otherListState.incrementalList); i++ {
-			v.incrementalList[i] = otherListState.incrementalList[i]
-		}
+		copy(v.incrementalList, otherListState.incrementalList)
 
 	} else {
 		v.incrementalList = nil
@@ -281,4 +264,9 @@ func (v *ListState[V]) CopyFrom(other StateType) {
 	v.hasValue = otherListState.hasValue
 	v.updated = otherListState.updated
 	v.deleted = otherListState.deleted
+}
+
+func (v *ListState[V]) MarkClean() {
+	v.StateTypeBase.MarkClean()
+	v.incrementalList = nil
 }

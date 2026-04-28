@@ -59,10 +59,14 @@ func createCountingDataflow(reuseLevel string, eventRate int, maxRecords int) *d
 	rates := []int{eventRate}
 	intervals := []int{999999}
 	limiter := rateLimiter.NewRateLimiter(rates, intervals)
+	batchOverlap := "none"
+	if reuseLevel == "high" {
+		batchOverlap = "full"
+	}
 
 	sourceOperator := dataflow.NewSource[*models.TestRecord](
 		"e2eSource",
-		testSource.TestSourceFunc(limiter, reuseLevel, maxRecords),
+		testSource.TestSourceFunc(limiter, reuseLevel, batchOverlap, 1000, maxRecords),
 	)
 	tsAssigner := ta.NewTimestampAssigner(
 		func(rec *models.TestRecord) int64 { return rec.V3 },
@@ -113,7 +117,7 @@ func runE2ECorrectnessTest(t *testing.T, cacheMode string, reuseLevel string, ma
 	t.Helper()
 	resetSinkCounter()
 
-	config := configuration.ReadConfig("../../config.yaml")
+	config := configuration.ReadConfig()
 	config.StateCacheMode = cacheMode
 
 	log.Printf("[E2E] Starting correctness test: cache=%s, reuse=%s, records=%d, workers=%d",
@@ -140,108 +144,107 @@ func runE2ECorrectnessTest(t *testing.T, cacheMode string, reuseLevel string, ma
 	testutils.CleanUpDataFolder()
 }
 
-//// ADDDING ADDITIONAL VERSION OF THE COUNTING DATAFLOW TO SUPPORT BATCH OVERLAP SPECIFICATION
+// // ADDDING ADDITIONAL VERSION OF THE COUNTING DATAFLOW TO SUPPORT BATCH OVERLAP SPECIFICATION
 // createExperimentalCountingDataflow builds a dataflow using the research source
 // to verify that complex overlap/eviction scenarios don't cause data loss.
 func createBatchOverlapCountingDataflow(
-    reuseLevel string, 
-    eventRate int, 
-    maxRecords int, 
-    batchOverlap string, 
-    cacheCapacity int,
+	reuseLevel string,
+	eventRate int,
+	maxRecords int,
+	batchOverlap string,
+	cacheCapacity int,
 ) *dataflow.Dataflow {
-    df := dataflow.NewDataflow()
+	df := dataflow.NewDataflow()
 
-    // Setup Rate Limiter
-    rates := []int{eventRate}
-    intervals := []int{999999}
-    limiter := rateLimiter.NewRateLimiter(rates, intervals)
+	// Setup Rate Limiter
+	rates := []int{eventRate}
+	intervals := []int{999999}
+	limiter := rateLimiter.NewRateLimiter(rates, intervals)
 
-    // use NEW batch overlap source
-    sourceOperator := dataflow.NewSource[*models.TestRecord](
-        "e2eSourceBatchOverlap",
-        testSource.TestSourceFuncBatchOverlap(limiter, reuseLevel, batchOverlap, cacheCapacity, maxRecords),
-    )
-    
-    tsAssigner := ta.NewTimestampAssigner(
-        func(rec *models.TestRecord) int64 { return rec.V3 },
-    )
-    sourceOperator.AssignTimestampAndWatermark(tsAssigner, 200*time.Millisecond, 0*time.Second)
-    sourceOperator.SetParallelism(1)
-    dataflow.AddOperator(df, sourceOperator)
+	// use NEW batch overlap source
+	sourceOperator := dataflow.NewSource[*models.TestRecord](
+		"e2eSourceBatchOverlap",
+		testSource.TestSourceFuncBatchOverlap(limiter, reuseLevel, batchOverlap, cacheCapacity, maxRecords),
+	)
 
-    keyGetter := func(rec *models.TestRecord) int { return int(rec.V1) }
-    keyAssigner := ka.NewKeyAssigner(keyGetter)
+	tsAssigner := ta.NewTimestampAssigner(
+		func(rec *models.TestRecord) int64 { return rec.V3 },
+	)
+	sourceOperator.AssignTimestampAndWatermark(tsAssigner, 200*time.Millisecond, 0*time.Second)
+	sourceOperator.SetParallelism(1)
+	dataflow.AddOperator(df, sourceOperator)
 
-    // Stateful Mapper (The component being stressed by the cache)
-    mapperFunc := func(record *models.TestRecord, state *stateType.ValueState[*tuple.Tuple1[int]]) *models.TestRecord {
-        tup, ok := state.Get()
-        var stateVal int
-        if ok && tup != nil {
-            stateVal = tup.V1
-        }
-        record.V2 = record.V2 + int64(stateVal)
-        state.Set(tuple.NewTuple1(int(record.V2)))
-        return record
-    }
-    
-    mapperOperator := dataflow.NewStatefulMapper[*models.TestRecord, *models.TestRecord, int, *stateType.ValueState[*tuple.Tuple1[int]]](
-        "e2eMapperBatchOverlap", keyAssigner, mapperFunc,
-    )
-    mapperOperator.SetParallelism(1)
-    dataflow.AddOperator(df, mapperOperator)
+	keyGetter := func(rec *models.TestRecord) int { return int(rec.V1) }
+	keyAssigner := ka.NewKeyAssigner(keyGetter)
 
-    // Counting sink: The "Truth" of our throughput
-    sinkOperator := dataflow.NewSink(
-        "e2eSinkBatchOverlap",
-        func(t *models.TestRecord) {
-            atomic.AddInt64(&sinkCounter, 1)
-        },
-    )
-    sinkOperator.SetParallelism(1)
-    dataflow.AddOperator(df, sinkOperator)
+	// Stateful Mapper (The component being stressed by the cache)
+	mapperFunc := func(record *models.TestRecord, state *stateType.ValueState[*tuple.Tuple1[int]]) *models.TestRecord {
+		tup, ok := state.Get()
+		var stateVal int
+		if ok && tup != nil {
+			stateVal = tup.V1
+		}
+		record.V2 = record.V2 + int64(stateVal)
+		state.Set(tuple.NewTuple1(int(record.V2)))
+		return record
+	}
 
-    dataflow.Add1To1Stream(df, sourceOperator, mapperOperator)
-    dataflow.Add1To1Stream(df, mapperOperator, sinkOperator)
+	mapperOperator := dataflow.NewStatefulMapper[*models.TestRecord, *models.TestRecord, int, *stateType.ValueState[*tuple.Tuple1[int]]](
+		"e2eMapperBatchOverlap", keyAssigner, mapperFunc,
+	)
+	mapperOperator.SetParallelism(1)
+	dataflow.AddOperator(df, mapperOperator)
 
-    return df
+	// Counting sink: The "Truth" of our throughput
+	sinkOperator := dataflow.NewSink(
+		"e2eSinkBatchOverlap",
+		func(t *models.TestRecord) {
+			atomic.AddInt64(&sinkCounter, 1)
+		},
+	)
+	sinkOperator.SetParallelism(1)
+	dataflow.AddOperator(df, sinkOperator)
+
+	dataflow.Add1To1Stream(df, sourceOperator, mapperOperator)
+	dataflow.Add1To1Stream(df, mapperOperator, sinkOperator)
+
+	return df
 }
 
 // checks if prefetching/overlap logic breaks delivery
 func runE2EBatchOverlapCorrectnessTest(
-    t *testing.T, 
-    cacheMode string, 
-    reuseLevel string, 
-    overlap string, 
-    capacity int, 
-    maxRecords int,
+	t *testing.T,
+	cacheMode string,
+	reuseLevel string,
+	overlap string,
+	capacity int,
+	maxRecords int,
 ) {
-    t.Helper()
-    resetSinkCounter()
+	t.Helper()
+	resetSinkCounter()
 
-    config := configuration.ReadConfig("../../config.yaml")
-    config.StateCacheMode = cacheMode
-    config.CrossBatchCacheCapacity = capacity
+	config := configuration.ReadConfig()
+	config.StateCacheMode = cacheMode
+	config.CrossBatchCacheCapacity = capacity
 
-    log.Printf("[E2E-EXP] Testing: cache=%s, overlap=%s, cap=%d", cacheMode, overlap, capacity)
+	log.Printf("[E2E-EXP] Testing: cache=%s, overlap=%s, cap=%d", cacheMode, overlap, capacity)
 
-    _, _, _ = testutils.DeployJob(3, func() *dataflow.Dataflow {
-        // Use 2000 as a steady rate for correctness checking
-        return createBatchOverlapCountingDataflow(reuseLevel, 2000, maxRecords, overlap, capacity)
-    }, config)
+	_, _, _ = testutils.DeployJob(3, func() *dataflow.Dataflow {
+		// Use 2000 as a steady rate for correctness checking
+		return createBatchOverlapCountingDataflow(reuseLevel, 2000, maxRecords, overlap, capacity)
+	}, config)
 
-    // Calculate wait time based on rate
-    waitTime := time.Duration(maxRecords/2000+5) * time.Second
-    time.Sleep(waitTime)
+	// Calculate wait time based on rate
+	waitTime := time.Duration(maxRecords/2000+5) * time.Second
+	time.Sleep(waitTime)
 
-    count := getSinkCount()
-    if count != int64(maxRecords) {
-        t.Errorf("[FAIL] Data loss detected! Expected %d, got %d", maxRecords, count)
-    }
+	count := getSinkCount()
+	if count != int64(maxRecords) {
+		t.Errorf("[FAIL] Data loss detected! Expected %d, got %d", maxRecords, count)
+	}
 
-    testutils.CleanUpDataFolder()
+	testutils.CleanUpDataFolder()
 }
-
 
 // ---------------------------------------------------------------------------
 // Correctness tests: each cache mode should process all records
@@ -315,12 +318,12 @@ func TestE2E_AppendOnly_AllModes(t *testing.T) {
 		t.Run("appendonly_"+mode, func(t *testing.T) {
 			resetSinkCounter()
 
-			config := configuration.ReadConfig("../../config.yaml")
+			config := configuration.ReadConfig()
 			config.StateCacheMode = mode
 			maxRecords := 3000
 
 			_, _, _ = testutils.DeployJob(3, func() *dataflow.Dataflow {
-				return CreateTestDataflow("high", 2000, maxRecords, "appendonly")
+				return CreateTestDataflow("high", 2000, maxRecords, "appendonly", "full", 1000)
 			}, config)
 
 			time.Sleep(7 * time.Second)
@@ -347,11 +350,11 @@ func TestE2E_WriteOnly_AllModes(t *testing.T) {
 	for _, mode := range modes {
 		mode := mode
 		t.Run("writeonly_"+mode, func(t *testing.T) {
-			config := configuration.ReadConfig("../../config.yaml")
+			config := configuration.ReadConfig()
 			config.StateCacheMode = mode
 
 			_, _, _ = testutils.DeployJob(3, func() *dataflow.Dataflow {
-				return CreateTestDataflow("high", 2000, 3000, "writeonly")
+				return CreateTestDataflow("high", 2000, 3000, "writeonly", "full", 1000)
 			}, config)
 
 			time.Sleep(7 * time.Second)
@@ -363,16 +366,15 @@ func TestE2E_WriteOnly_AllModes(t *testing.T) {
 /// ADDING E2E TESTS FOR BATCH KEY OVERLAP
 
 func TestCorrectnessNoneOverlap(t *testing.T) {
-    // test 0 key reuse
-    runE2EBatchOverlapCorrectnessTest(t, "cross-batch", "high", "none", 1000, 10000)
+	// test 0 key reuse
+	runE2EBatchOverlapCorrectnessTest(t, "cross-batch", "high", "none", 1000, 10000)
 }
 func TestCorrectnessPartialOverlap(t *testing.T) {
-    // test that partial reuse correclty splits cache
-    runE2EBatchOverlapCorrectnessTest(t, "cross-batch", "high", "partial", 1000, 10000)
+	// test that partial reuse correclty splits cache
+	runE2EBatchOverlapCorrectnessTest(t, "cross-batch", "high", "partial", 1000, 10000)
 }
 
 func TestSmallCache(t *testing.T) {
-    // test overflow
-    runE2EBatchOverlapCorrectnessTest(t, "cross-batch", "high", "partial", 500, 5000)
+	// test overflow
+	runE2EBatchOverlapCorrectnessTest(t, "cross-batch", "high", "partial", 500, 5000)
 }
-

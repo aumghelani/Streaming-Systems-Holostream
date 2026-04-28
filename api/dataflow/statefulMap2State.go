@@ -2,6 +2,7 @@ package dataflow
 
 import (
 	"log"
+	"sync/atomic"
 
 	"github.com/CS-551/HoloStream/api/collector"
 	ka "github.com/CS-551/HoloStream/api/keyAssigner"
@@ -25,6 +26,8 @@ type StatefulMapper2[IN, OUT tuple.Tuple, K comparable, V1 stateType.StateType, 
 
 	// UDF that takes 1 input record and output 1 output record with state api
 	F func(IN, V1, V2) OUT
+
+	batchGeneration uint64
 }
 
 // Type validation at compile time
@@ -86,10 +89,11 @@ func (sm *StatefulMapper2[IN, OUT, K, V1, V2]) ProcessBatch(
 	for i, record := range batch.Records[0:batch.TotalNumRecords] {
 		keys[i] = sm.KeyAssigner.GetKey(record)
 	}
+	generation := atomic.AddUint64(&sm.batchGeneration, 1)
 
 	// Prefetch the batch state to memory before processing
 	if !sm.StateClient.IsCacheDisabled() {
-		sm.StateClient.FetchSimpleState(keys, []uint16{sm.StateID1, sm.StateID2})
+		sm.StateClient.PrepareSimpleStateBatch(keys, []uint16{sm.StateID1, sm.StateID2}, generation)
 	}
 
 	var state1 V1
@@ -155,4 +159,28 @@ func (sm *StatefulMapper2[IN, OUT, K, V1, V2]) InputTupleType1() IN {
 // Validate output type at compile time
 func (sm *StatefulMapper2[IN, OUT, K, V1, V2]) OutputTupleType1() OUT {
 	panic("Uninvokable: this is for compile time check")
+}
+
+// Prefetch triggers async state fetch for next batch
+func (sm *StatefulMapper2[IN, OUT, K, V1, V2]) Prefetch() {
+	if sm.StateClient.IsCacheDisabled() || !sm.StateClient.IsCrossBatchEnabled() {
+		return
+	}
+	nextBatch, _ := sm.Supplier.PeekWorkUnit()
+	if nextBatch == nil {
+		return
+	}
+
+	batch, ok := nextBatch.(*buffer.Batch[IN])
+	if !ok {
+		return
+	}
+
+	keys := make([]K, batch.TotalNumRecords)
+	for i, record := range batch.Records[0:batch.TotalNumRecords] {
+		keys[i] = sm.KeyAssigner.GetKey(record)
+	}
+
+	nextGeneration := atomic.LoadUint64(&sm.batchGeneration) + 1
+	sm.StateClient.PrefetchSimpleStateBatch(keys, []uint16{sm.StateID1, sm.StateID2}, nextGeneration)
 }

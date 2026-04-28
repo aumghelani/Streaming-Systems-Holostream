@@ -21,8 +21,9 @@ import (
 	testSource "github.com/CS-551/HoloStream/query/test/sourceFunc"
 )
 
-func CreateTestDataflow(reuseLevel string, eventRate int, maxRecords int, mode string) *dataflow.Dataflow {
+func CreateTestDataflow(reuseLevel string, eventRate int, maxRecords int, mode string, batchOverlap string, cacheCapacity int ) *dataflow.Dataflow {
 	df := dataflow.NewDataflow()
+
 	// rateLimiter setup
 	rates := []int{eventRate}  // could do 1000 events/sec to start?
 	intervals := []int{999999} // constant input rate (no change inteval) if it's possible to define it this way?
@@ -31,7 +32,7 @@ func CreateTestDataflow(reuseLevel string, eventRate int, maxRecords int, mode s
 	// source operator
 	sourceOperator := dataflow.NewSource[*models.TestRecord](
 		"testSourceOperator",
-		testSource.TestSourceFunc(limiter, reuseLevel, maxRecords),
+		testSource.TestSourceFunc(limiter, reuseLevel, batchOverlap, cacheCapacity, maxRecords),
 	)
 	// assign timestamp
 	tsAssigner := ta.NewTimestampAssigner(

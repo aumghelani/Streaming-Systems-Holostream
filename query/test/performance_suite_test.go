@@ -38,18 +38,17 @@ import (
 
 // ExperimentConfig holds all parameters for one benchmark run.
 type ExperimentConfig struct {
-	Name       string        // unique name for results directory
-	CacheMode  string        // "disabled", "batch", "cross-batch"
-	ReuseLevel string        // "high" (20 keys) or "low" (unique keys)
-	Mode       string        // "readwrite", "appendonly", "appendwriteonly"
-	EventRate  int           // records per second emitted by source
-	MaxRecords int           // total records before source stops
-	NumWorkers int           // number of worker processes
-	Duration   time.Duration // how long to collect metrics
-	BatchOverlap string
+	Name           string        // unique name for results directory
+	CacheMode      string        // "disabled", "batch", "cross-batch"
+	ReuseLevel     string        // "high" (20 keys) or "low" (unique keys)
+	Mode           string        // "readwrite", "appendonly", "appendwriteonly"
+	EventRate      int           // records per second emitted by source
+	MaxRecords     int           // total records before source stops
+	NumWorkers     int           // number of worker processes
+	Duration       time.Duration // how long to collect metrics
+	BatchOverlap   string
 	EvictionPolicy string
-	CacheCapacity int
-	
+	CacheCapacity  int
 }
 
 // defaultExperiments returns the core benchmark matrix.
@@ -65,15 +64,18 @@ func defaultExperiments() []ExperimentConfig {
 		for _, r := range reuse {
 			for _, w := range workloads {
 				name := fmt.Sprintf("%s_%s_%s", cm, r, w)
+				batchOverlap := defaultBatchOverlap(r)
 				experiments = append(experiments, ExperimentConfig{
-					Name:       name,
-					CacheMode:  cm,
-					ReuseLevel: r,
-					Mode:       w,
-					EventRate:  1000,
-					MaxRecords: 30000,
-					NumWorkers: 3,
-					Duration:   30 * time.Second,
+					Name:          name,
+					CacheMode:     cm,
+					ReuseLevel:    r,
+					Mode:          w,
+					EventRate:     1000,
+					MaxRecords:    30000,
+					NumWorkers:    3,
+					Duration:      30 * time.Second,
+					BatchOverlap:  batchOverlap,
+					CacheCapacity: 1000,
 				})
 			}
 		}
@@ -81,12 +83,19 @@ func defaultExperiments() []ExperimentConfig {
 	return experiments
 }
 
+func defaultBatchOverlap(reuseLevel string) string {
+	if reuseLevel == "high" {
+		return "full"
+	}
+	return "none"
+}
+
 // runBenchmarkExperiment deploys the system, runs for the given duration,
 // saves the metrics DB, and cleans up.
 func runBenchmarkExperiment(t *testing.T, cfg ExperimentConfig) {
 	t.Helper()
 
-	config := configuration.ReadConfig("../../config.yaml")
+	config := configuration.ReadConfig()
 	config.StateCacheMode = cfg.CacheMode
 
 	resultsDir := fmt.Sprintf("../savedresults/perf_%s", cfg.Name)
@@ -95,7 +104,7 @@ func runBenchmarkExperiment(t *testing.T, cfg ExperimentConfig) {
 		cfg.Name, cfg.CacheMode, cfg.ReuseLevel, cfg.Mode, cfg.EventRate, cfg.NumWorkers)
 
 	_, _, _ = testutils.DeployJob(cfg.NumWorkers, func() *dataflow.Dataflow {
-		return CreateTestDataflow(cfg.ReuseLevel, cfg.EventRate, cfg.MaxRecords, cfg.Mode)
+		return CreateTestDataflow(cfg.ReuseLevel, cfg.EventRate, cfg.MaxRecords, cfg.Mode, cfg.BatchOverlap, cfg.CacheCapacity)
 	}, config)
 
 	log.Printf("[PERF] %s: collecting metrics for %v...", cfg.Name, cfg.Duration)
@@ -107,37 +116,37 @@ func runBenchmarkExperiment(t *testing.T, cfg ExperimentConfig) {
 	testutils.CleanUpDataFolder()
 }
 
-//// ADDING ADDITIONAL RUNEXPERIMENTS SPECIFICALLY FOR BATCH KEY OVERLAP HANDLING
+// // ADDING ADDITIONAL RUNEXPERIMENTS SPECIFICALLY FOR BATCH KEY OVERLAP HANDLING
 func runBatchOverlapExperiment(t *testing.T, cfg ExperimentConfig) {
-    t.Helper()
+	t.Helper()
 
-    config := configuration.ReadConfig("../../config.yaml")
-    config.StateCacheMode = cfg.CacheMode
-    
-    config.CrossBatchCacheCapacity = cfg.CacheCapacity
-    config.CrossBatchEvictionPolicy = cfg.EvictionPolicy
+	config := configuration.ReadConfig()
+	config.StateCacheMode = cfg.CacheMode
 
-    resultsDir := fmt.Sprintf("../savedresults/perf_overlap_%s", cfg.Name)
+	config.CrossBatchCacheCapacity = cfg.CacheCapacity
+	config.CrossBatchEvictionPolicy = cfg.EvictionPolicy
 
-    log.Printf("[BATCH-OVERLAP] Starting: %s (Overlap=%s, Policy=%s)", 
-        cfg.Name, cfg.BatchOverlap, cfg.EvictionPolicy)
+	resultsDir := fmt.Sprintf("../savedresults/perf_overlap_%s", cfg.Name)
 
-    _, _, _ = testutils.DeployJob(cfg.NumWorkers, func() *dataflow.Dataflow {
-        return CreateTestDataflowBatchOverlap(
-            cfg.ReuseLevel, 
-            cfg.EventRate, 
-            cfg.MaxRecords, 
-            cfg.Mode, 
-            cfg.BatchOverlap, 
-            cfg.CacheCapacity,
-        )
-    }, config)
+	log.Printf("[BATCH-OVERLAP] Starting: %s (Overlap=%s, Policy=%s)",
+		cfg.Name, cfg.BatchOverlap, cfg.EvictionPolicy)
 
-    log.Printf("[BATCH-OVERLAP] Collecting metrics for %v...", cfg.Duration)
-    time.Sleep(cfg.Duration)
+	_, _, _ = testutils.DeployJob(cfg.NumWorkers, func() *dataflow.Dataflow {
+		return CreateTestDataflowBatchOverlap(
+			cfg.ReuseLevel,
+			cfg.EventRate,
+			cfg.MaxRecords,
+			cfg.Mode,
+			cfg.BatchOverlap,
+			cfg.CacheCapacity,
+		)
+	}, config)
 
-    saveMetrics(resultsDir)
-    testutils.CleanUpDataFolder()
+	log.Printf("[BATCH-OVERLAP] Collecting metrics for %v...", cfg.Duration)
+	time.Sleep(cfg.Duration)
+
+	saveMetrics(resultsDir)
+	testutils.CleanUpDataFolder()
 }
 
 // ---------------------------------------------------------------------------
@@ -163,39 +172,38 @@ func TestPerformanceSuiteAll(t *testing.T) {
 	log.Println("[PERF] All experiments complete. Run benchmarks/analyze_metrics.py to generate charts.")
 }
 
-///// ADDING TEST SUITE FOR BATCH KEY OVERLAP 
+// /// ADDING TEST SUITE FOR BATCH KEY OVERLAP
 func TestPerformanceBatchOverlapSuite(t *testing.T) {
-    if testing.Short() {
-        t.Skip("skipping overlap suite")
-    }
+	if testing.Short() {
+		t.Skip("skipping overlap suite")
+	}
 
-    // 1. Define all the variables we want to compare
-    cacheModes := []string{"disabled", "batch", "cross-batch"}
-    overlaps := []string{"full", "partial", "none"}
-    
+	// 1. Define all the variables we want to compare
+	cacheModes := []string{"disabled", "batch", "cross-batch"}
+	overlaps := []string{"full", "partial", "none"}
 
-    for _, cm := range cacheModes {
-        for _, ov := range overlaps {
-            // Create a unique name for the directory: e.g., "cross-batch_partial"
-            name := fmt.Sprintf("%s_%s", cm, ov)
-            
-            t.Run(name, func(t *testing.T) {
-                runBatchOverlapExperiment(t, ExperimentConfig{
-                    Name:           name,
-                    CacheMode:      cm,
-                    ReuseLevel:     "high",
-                    Mode:           "readwrite",
-                    BatchOverlap:   ov,
-                    CacheCapacity:  1000,
-                    EvictionPolicy: "lru", 
-                    EventRate:      2000,
-                    MaxRecords:     60000,
-                    NumWorkers:     3,
-                    Duration:       35 * time.Second,
-                })
-            })
-        }
-    }
+	for _, cm := range cacheModes {
+		for _, ov := range overlaps {
+			// Create a unique name for the directory: e.g., "cross-batch_partial"
+			name := fmt.Sprintf("%s_%s", cm, ov)
+
+			t.Run(name, func(t *testing.T) {
+				runBatchOverlapExperiment(t, ExperimentConfig{
+					Name:           name,
+					CacheMode:      cm,
+					ReuseLevel:     "high",
+					Mode:           "readwrite",
+					BatchOverlap:   ov,
+					CacheCapacity:  1000,
+					EvictionPolicy: "lru",
+					EventRate:      2000,
+					MaxRecords:     60000,
+					NumWorkers:     3,
+					Duration:       35 * time.Second,
+				})
+			})
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------

@@ -7,11 +7,7 @@
 # cleanup -> collect metrics -> next experiment. Each experiment gets its
 # own metricCollector.db so analyze_metrics.py can compare them.
 #
-# WHAT: For now we vary only DisableStateCache (true/false) since that's
-# the only cache knob in the Go config struct on this branch. Once the
-# teammate adds StateCacheMode + CrossBatchCacheCapacity + cross-batch
-# logic, this script gets a one-line addition per experiment to test
-# those modes.
+# WHAT: Varies StateCacheMode across the current batch and disabled modes.
 #
 # HOW: bash scripts/perfCloudlab/run_perf_cloudlab.sh <username> [num_workers] [duration_sec]
 #      e.g. bash scripts/perfCloudlab/run_perf_cloudlab.sh sanyamj 3 60
@@ -54,17 +50,17 @@ echo ""
 
 run_one_experiment() {
   local exp_name="$1"
-  local disable_cache="$2"
+  local state_cache_mode="$2"
 
   echo ""
-  echo ">>> Experiment: $exp_name (DisableStateCache=$disable_cache)"
+  echo ">>> Experiment: $exp_name (StateCacheMode=$state_cache_mode)"
   echo ""
 
   # 1. Generate the per-experiment config from template.
   local cfg_path="/tmp/holostream-${exp_name}-config.yaml"
   sed \
     -e "s|__TIKV_ADDR__|$TIKV_ADDR|g" \
-    -e "s|__DISABLE_CACHE__|$disable_cache|g" \
+    -e "s|__STATE_CACHE_MODE__|$state_cache_mode|g" \
     -e "s|__METRICS_DB_PATH__|data/metricDB/metricCollector.db|g" \
     "$SCRIPT_DIR/config.tikv.template.yaml" > "$cfg_path"
 
@@ -106,11 +102,10 @@ run_one_experiment() {
 # ---------------------------------------------------------------------------
 # Experiment matrix
 # ---------------------------------------------------------------------------
-# Today (cross-batch not yet on this branch): only DisableStateCache toggles.
-# When teammate lands cross-batch, append more rows here.
+# Current experiment matrix: compare per-batch caching against disabled mode.
 
-run_one_experiment "tikv_cache_enabled"  "false"
-run_one_experiment "tikv_cache_disabled" "true"
+run_one_experiment "tikv_cache_enabled"  "batch"
+run_one_experiment "tikv_cache_disabled" "disabled"
 
 # ---------------------------------------------------------------------------
 # Analyze

@@ -7,10 +7,7 @@
 #
 # Placeholders are filled in by gen_config.sh:
 #   __TIKV_ADDR__         -> e.g. 10.10.1.1:2379 (PD endpoint)
-#   __DISABLE_CACHE__     -> true | false  (the only cache knob that
-#                            currently exists in the Go config struct on
-#                            this branch; cross-batch fields will be added
-#                            by a teammate later)
+#   __STATE_CACHE_MODE__  -> batch | disabled
 #   __METRICS_DB_PATH__   -> path under data/metricDB/
 
 ###############################################################################
@@ -46,9 +43,10 @@ PebbleSyncOnWrite: false
 StateMigrationChunkSize: 1048576
 
 # Cache strategy. Toggled per experiment by run_perf_cloudlab.sh.
-# When the cross-batch implementation lands, we'll also flip the
-# StateCacheMode/CrossBatchCacheCapacity/CrossBatchEvictionPolicy here.
-DisableStateCache: __DISABLE_CACHE__
+StateCacheMode: __STATE_CACHE_MODE__
+PrefetchBatch: false
+CrossBatchEvictionPolicy: lru
+CrossBatchCacheCapacity: 10000
 
 ###############################################################################
 #                         Configs for key partitioning                        #
