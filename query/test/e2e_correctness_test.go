@@ -364,15 +364,15 @@ func TestE2E_WriteOnly_AllModes(t *testing.T) {
 
 func TestCorrectnessNoneOverlap(t *testing.T) {
     // test 0 key reuse
-    runExperimentalCorrectnessTest(t, "cross-batch", "high", "none", 1000, 10000)
+    runE2EBatchOverlapCorrectnessTest(t, "cross-batch", "high", "none", 1000, 10000)
 }
 func TestCorrectnessPartialOverlap(t *testing.T) {
     // test that partial reuse correclty splits cache
-    runExperimentalCorrectnessTest(t, "cross-batch", "high", "partial", 1000, 10000)
+    runE2EBatchOverlapCorrectnessTest(t, "cross-batch", "high", "partial", 1000, 10000)
 }
 
 func TestSmallCache(t *testing.T) {
     // test overflow
-    runExperimentalCorrectnessTest(t, "cross-batch", "high", "partial", 500, 5000)
+    runE2EBatchOverlapCorrectnessTest(t, "cross-batch", "high", "partial", 500, 5000)
 }
 
