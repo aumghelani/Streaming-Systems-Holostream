@@ -15,9 +15,9 @@ func getConfigPath() string {
 	return filepath.Join(filepath.Dir(filename), "../../config.yaml")
 }
 
-func ReadConfig() *Configuration {
+func ReadConfig(configPath string) *Configuration {
 	// Open the YAML configuration file
-	file, err := os.Open(getConfigPath())
+	file, err := os.Open(configPath)
 	if err != nil {
 		log.Fatalf("failed to open file: %v\n", err)
 	}

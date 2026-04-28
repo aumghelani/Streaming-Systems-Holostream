@@ -95,7 +95,7 @@ func defaultBatchOverlap(reuseLevel string) string {
 func runBenchmarkExperiment(t *testing.T, cfg ExperimentConfig) {
 	t.Helper()
 
-	config := configuration.ReadConfig()
+	config := configuration.ReadConfig("../../config.yaml")
 	config.StateCacheMode = cfg.CacheMode
 
 	resultsDir := fmt.Sprintf("../savedresults/perf_%s", cfg.Name)
@@ -116,11 +116,11 @@ func runBenchmarkExperiment(t *testing.T, cfg ExperimentConfig) {
 	testutils.CleanUpDataFolder()
 }
 
-// // ADDING ADDITIONAL RUNEXPERIMENTS SPECIFICALLY FOR BATCH KEY OVERLAP HANDLING
+// ADDING ADDITIONAL RUNEXPERIMENTS SPECIFICALLY FOR BATCH KEY OVERLAP HANDLING
 func runBatchOverlapExperiment(t *testing.T, cfg ExperimentConfig) {
 	t.Helper()
 
-	config := configuration.ReadConfig()
+	config := configuration.ReadConfig("../../config.yaml")
 	config.StateCacheMode = cfg.CacheMode
 
 	config.CrossBatchCacheCapacity = cfg.CacheCapacity
@@ -172,7 +172,7 @@ func TestPerformanceSuiteAll(t *testing.T) {
 	log.Println("[PERF] All experiments complete. Run benchmarks/analyze_metrics.py to generate charts.")
 }
 
-// /// ADDING TEST SUITE FOR BATCH KEY OVERLAP
+// ADDING TEST SUITE FOR BATCH KEY OVERLAP
 func TestPerformanceBatchOverlapSuite(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping overlap suite")

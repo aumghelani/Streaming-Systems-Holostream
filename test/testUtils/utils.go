@@ -83,7 +83,7 @@ func DeployJob(
 
 	// Connect to the coordinator API service
 	conn, err := grpc.NewClient(
-		configuration.Default().CoordinatorAPIAddr,
+		config.CoordinatorAPIAddr,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 	)
 	if err != nil {

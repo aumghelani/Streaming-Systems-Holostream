@@ -17,7 +17,7 @@ for node in "${NODES[@]}"; do
     echo "[Cluster] Cleaning up $node..."
     # 1. Kill all worker processes
     # 2. Remove old worker logs to prevent confusion
-    ssh -n "$node" "pkill -f './worker'; rm -f $REMOTE_PATH/worker_*.log"
+    ssh -n "$node" "pkill -f './bin/worker|./worker'; rm -f $REMOTE_PATH/worker_*.log"
 done
 
 echo "Cluster released and logs cleared."
