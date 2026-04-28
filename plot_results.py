@@ -1,7 +1,9 @@
 import matplotlib.pyplot as plt
 import numpy as np
+import os
 
 
+os.makedirs("graphs", exist_ok=True)
 # Chart 1: Bar chart - Avg TotalBatchTime (ms), read-write operator
 ce_high = np.array([752231.5,201740,202622,400865,194798,212881,219951,191863,210007,
     190723,193243,202040,195743,200649,208803,235919,200878,223222,200488,
@@ -39,7 +41,7 @@ ax.set_xticklabels(labels)
 ax.legend()
 ax.grid(axis='y', alpha=0.3)
 plt.tight_layout()
-plt.savefig('valueState_bar.png', dpi=150)
+plt.savefig('graphs/valueState_bar.png', dpi=150)
 plt.close()
 
 # Chart 2: Line chart - Append-only ListState, high reuse, all 3
@@ -71,7 +73,7 @@ ax.set_title('Append only ListState, High Key Reuse')
 ax.legend(fontsize=9)
 ax.grid(alpha=0.3)
 plt.tight_layout()
-plt.savefig('appendonly_all3.png', dpi=150)
+plt.savefig('graphs/appendonly_all3.png', dpi=150)
 plt.close()
 
 
@@ -85,7 +87,7 @@ ax.set_title('Cache Enabled W/Write Only vs Disabled W/Write Only)')
 ax.legend(fontsize=9)
 ax.grid(alpha=0.3)
 plt.tight_layout()
-plt.savefig('appendonly_Enabled_vs_Disabled.png', dpi=150)
+plt.savefig('graphs/appendonly_Enabled_vs_Disabled.png', dpi=150)
 plt.close()
 
 # Chart 4: Stacked bar - Segment breakdown, high reuse read-write
@@ -124,7 +126,7 @@ ax.set_title('Segment breakdown: High Key Reuse')
 ax.legend(fontsize=9, loc='lower right')
 ax.grid(axis='x', alpha=0.3)
 plt.tight_layout()
-plt.savefig('segment_breakdown_high.png', dpi=150)
+plt.savefig('graphs/segment_breakdown_high.png', dpi=150)
 plt.close()
 
 # Stacked bar - Segment breakdown, LOW key reuse read-write
@@ -166,7 +168,7 @@ ax.set_title('Segment breakdown: Low Key Reuse')
 ax.legend(fontsize=9, loc='lower right')
 ax.grid(axis='x', alpha=0.3)
 plt.tight_layout()
-plt.savefig('segment_breakdown_low.png', dpi=150)
+plt.savefig('graphs/segment_breakdown_low.png', dpi=150)
 plt.close()
 
 print("Successfulyl saved! valueState_bar.png, appendonly_all3.png, appendonly_Enabled_vs_Disabled.png, segment_breakdown_high.png, segment_breakdown_low.png")
