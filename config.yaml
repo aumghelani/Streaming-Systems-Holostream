@@ -75,7 +75,7 @@ TiKVAddr: 10.10.1.1:2379
 StateMigrationChunkSize: 1048576
 
 # State cache mode: "disabled", "batch", or "cross-batch"
-StateCacheMode: batch
+StateCacheMode: disabled
 
 # Cross-batch caching uses worker prefetch to warm the next batch's state.
 PrefetchBatch: true
