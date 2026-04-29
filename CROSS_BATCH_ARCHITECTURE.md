@@ -842,25 +842,3 @@ The code is designed around that contract.
 
 ---
 
-## 14. One-Slide Presentation Summary
-
-Cross-batch caching introduces three major ideas:
-
-1. Persistent cache across batches
-- reuse state instead of refetching every batch
-
-2. Exact-match asynchronous prefetch
-- worker triggers prefetch for the next batch
-- prefetched data is only consumed if the later batch matches exactly
-
-3. Safety through context binding and cleanup
-- flush is tied to the exact prepared batch
-- cached entries are marked clean after flush
-- deleted entries are evicted
-- multi-state access uses all-or-nothing cache hit rules
-- simple-state eviction explicitly protects dirty data
-
-This turns the cache from a per-batch scratch structure into a bounded, correctness-aware reuse layer.
-
----
-
