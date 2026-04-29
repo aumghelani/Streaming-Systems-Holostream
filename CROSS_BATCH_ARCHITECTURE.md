@@ -864,15 +864,3 @@ This turns the cache from a per-batch scratch structure into a bounded, correctn
 
 ---
 
-## 15. Suggested Presentation Structure
-
-1. Motivation
-2. Old batch flow
-3. New cross-batch flow
-4. Worker/operator/StateClient/cache responsibilities
-5. Prepare vs prefetch vs flush
-6. Data safety guarantees
-7. Window-specific behavior
-8. Eviction and limitations
-9. Test coverage
-10. Results / performance
