@@ -17,5 +17,5 @@ func DefaultDataflow() *dataflow.Dataflow {
 
 	log.Println("[Job INFO] run default dataflow")
 	//return examples.Example_Count_Query()
-	return test.CreateTestDataflow("high", 1000, 30000, "readwrite", "full", 1000)
+	return test.CreateTestDataflow("high",  50000, 1500000, "readwrite", "full", 10000)
 }
