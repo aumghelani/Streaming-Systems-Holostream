@@ -35,14 +35,14 @@ func (s *WindowStateCache[K, V]) Setup(allowIncSerialization bool, capacity int,
 	s.StateCacheBase.setup(allowIncSerialization)
 	s.evictionCapacity = capacity
 	switch strings.ToLower(policy) {
-    case "random":
-        s.evictionPolicy = NewRandomEvictionPolicy[WindowCacheKey[K]]() // use window cache key
-    case "lru":
-        s.evictionPolicy = NewLRUEvictionPolicy[WindowCacheKey[K]]()
-    default:
-        log.Printf("Unknown cache policy '%s'", policy)
-        s.evictionPolicy = NewLRUEvictionPolicy[WindowCacheKey[K]]()
-    }
+	case "random":
+		s.evictionPolicy = NewRandomEvictionPolicy[WindowCacheKey[K]]() // use window cache key
+	case "lru":
+		s.evictionPolicy = NewLRUEvictionPolicy[WindowCacheKey[K]]()
+	default:
+		log.Printf("Unknown cache policy '%s'", policy)
+		s.evictionPolicy = NewLRUEvictionPolicy[WindowCacheKey[K]]()
+	}
 }
 
 // Clear the cache
@@ -74,24 +74,42 @@ func (s *WindowStateCache[K, V]) ConfigureWindowEvictionPolicy(
 	s.evictionCapacity = capacity
 }
 
-func (s *WindowStateCache[K, V]) EvictIfNeeded() (K, any, bool) {	// adding return key value bool; for dirty write prevention (for stateClient flush)
-	var emptyKey K // filler in case we want to return empty k-v
-	// return if no eviction policy or cache capacity is set
+func (s *WindowStateCache[K, V]) SerializeEvictedValue(val any) []byte {
+	return val.(V).Serialize(s.valueSizer, s.valueEncoder)
+}
+
+func (s *WindowStateCache[K, V]) SerializeEvictedValueInc(val any) []byte {
+	return val.(V).SerializeInc(s.valueSizer, s.valueEncoder)
+}
+
+func (s *WindowStateCache[K, V]) EvictWindowIfNeeded() (WindowCacheKey[K], any, bool) {
+	var emptyKey WindowCacheKey[K]
 	if s.evictionPolicy == nil || s.evictionCapacity <= 0 {
 		return emptyKey, nil, false
 	}
 	if s.evictionPolicy.Size() > s.evictionCapacity {
 		windowKey, exists := s.evictionPolicy.Evict()
 		if exists {
-			// using WindowCacheKey[K] {Key, WindowStart}
 			if windows, ok := s.cache[windowKey.Key]; ok {
 				val := windows[windowKey.WindowStart]
 				delete(windows, windowKey.WindowStart)
-				return windowKey.Key, val, true
+				if len(windows) == 0 {
+					delete(s.cache, windowKey.Key)
+				}
+				return windowKey, val, true
 			}
 		}
 	}
 	return emptyKey, nil, false
+}
+
+func (s *WindowStateCache[K, V]) EvictIfNeeded() (K, any, bool) { // adding return key value bool; for dirty write prevention (for stateClient flush)
+	var emptyKey K // filler in case we want to return empty k-v
+	evictedKey, evictedVal, ok := s.EvictWindowIfNeeded()
+	if !ok {
+		return emptyKey, nil, false
+	}
+	return evictedKey.Key, evictedVal, true
 }
 
 // Reset the cache with fetched values.
@@ -254,7 +272,27 @@ func (s *WindowStateCache[K, V]) PutWindowStateFromSerialized(
 	key K,
 	windowStart int64,
 	serializedValue []byte,
-) (K, any, bool) {		// added return vals
+) (K, any, bool) { // added return vals
+	evictedKey, evictedVal, ok := s.PutWindowStateFromSerializedAndGetWindowEviction(
+		key,
+		windowStart,
+		serializedValue,
+	)
+	if !ok {
+		var emptyKey K
+		return emptyKey, nil, false
+	}
+	return evictedKey.Key, evictedVal, true
+}
+
+// Window inserts can trigger cross-batch eviction. Unlike the shared
+// StateCache API, this path preserves the full (key, windowStart) compound key
+// so StateClient can flush dirty evicted windows safely.
+func (s *WindowStateCache[K, V]) PutWindowStateFromSerializedAndGetWindowEviction(
+	key K,
+	windowStart int64,
+	serializedValue []byte,
+) (WindowCacheKey[K], any, bool) {
 	if s.cache == nil {
 		s.cache = make(map[K]map[int64]V)
 	}
@@ -269,11 +307,11 @@ func (s *WindowStateCache[K, V]) PutWindowStateFromSerialized(
 		windowKey := WindowCacheKey[K]{Key: key, WindowStart: windowStart}
 		if exists {
 			s.evictionPolicy.OnAccess(windowKey)
-		} else{
+		} else {
 			s.evictionPolicy.OnInsert(windowKey) // insert window key
-		}	
+		}
 	}
-	return s.EvictIfNeeded() // adding in case adding keys moves cache past capacity
+	return s.EvictWindowIfNeeded()
 }
 
 func (s *WindowStateCache[K, V]) DeleteWindowState(key K, windowStart int64) {

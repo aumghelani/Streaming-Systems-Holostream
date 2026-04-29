@@ -45,6 +45,32 @@ func newCrossBatchWindowStateClient() (*StateClient[int64], uint16) {
 	return sc, stateID
 }
 
+func newCrossBatchWindowStateClientWithCapacity(capacity int) (*StateClient[int64], uint16) {
+	config := configuration.Default()
+	config.StateBackendType = "memory"
+	config.StateCacheMode = string(StateCacheModeCrossBatch)
+	config.CrossBatchCacheCapacity = capacity
+	config.CrossBatchEvictionPolicy = "lru"
+
+	sc := NewStateClient[int64](WindowStateClient)
+	stateID := RegisterState[*stateType.ValueState[*tuple.Tuple1[int64]]](sc)
+	sc.Setup(1, state.NewStateService(config), config)
+	return sc, stateID
+}
+
+func newCrossBatchWindowListStateClientWithCapacity(capacity int) (*StateClient[int64], uint16) {
+	config := configuration.Default()
+	config.StateBackendType = "memory"
+	config.StateCacheMode = string(StateCacheModeCrossBatch)
+	config.CrossBatchCacheCapacity = capacity
+	config.CrossBatchEvictionPolicy = "lru"
+
+	sc := NewStateClient[int64](WindowStateClient)
+	stateID := RegisterState[*stateType.ListState[*tuple.Tuple1[int64]]](sc)
+	sc.Setup(1, state.NewStateService(config), config)
+	return sc, stateID
+}
+
 func newCrossBatchMultiWindowStateClient() (*StateClient[int64], uint16, uint16) {
 	config := configuration.Default()
 	config.StateBackendType = "memory"
@@ -221,6 +247,101 @@ func TestCrossBatchWindowStateMarksCleanAfterFlush(t *testing.T) {
 	overwrites, merges, deletes = sc.FlushWindowState()
 	if overwrites != 0 || merges != 0 || deletes != 0 {
 		t.Fatalf("expected second flush without mutations to be clean, got overwrites=%d merges=%d deletes=%d", overwrites, merges, deletes)
+	}
+}
+
+func TestCrossBatchWindowDirtyEvictionFlushesUpdatedState(t *testing.T) {
+	sc, stateID := newCrossBatchWindowStateClientWithCapacity(1)
+
+	if fetched := sc.PrepareWindowStateBatch([]int64{1}, []int64{10}, []uint16{stateID}, 1); fetched != 1 {
+		t.Fatalf("expected cold fetch for first window, got %d", fetched)
+	}
+	state1 := sc.GetWindowState(stateID, 1, 10).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state1.Set(tuple.NewTuple1(int64(111)))
+
+	if fetched := sc.PrepareWindowStateBatch([]int64{2}, []int64{20}, []uint16{stateID}, 2); fetched != 1 {
+		t.Fatalf("expected cold fetch for second window, got %d", fetched)
+	}
+	if sc.cache[stateID].HasWindowState(1, 10) {
+		t.Fatalf("expected dirty window 1@10 to be evicted from cache")
+	}
+
+	backendState := FetchDirectWindowState[*stateType.ValueState[*tuple.Tuple1[int64]]](sc, 1, 10, stateID)
+	backendVal, ok := backendState.Get()
+	if !ok || backendVal.V1 != 111 {
+		t.Fatalf("expected evicted dirty window to flush value 111, got ok=%v value=%v", ok, backendVal)
+	}
+
+	overwrites, merges, deletes := sc.FlushWindowState()
+	if overwrites != 0 || merges != 0 || deletes != 0 {
+		t.Fatalf("expected active batch flush to stay clean after eviction, got overwrites=%d merges=%d deletes=%d", overwrites, merges, deletes)
+	}
+}
+
+func TestCrossBatchWindowDirtyEvictionFlushesDeletedState(t *testing.T) {
+	sc, stateID := newCrossBatchWindowStateClientWithCapacity(1)
+
+	if fetched := sc.PrepareWindowStateBatch([]int64{1}, []int64{10}, []uint16{stateID}, 1); fetched != 1 {
+		t.Fatalf("expected cold fetch for first window, got %d", fetched)
+	}
+	state1 := sc.GetWindowState(stateID, 1, 10).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state1.Set(tuple.NewTuple1(int64(111)))
+	sc.FlushWindowState()
+
+	if fetched := sc.PrepareWindowStateBatch([]int64{1}, []int64{10}, []uint16{stateID}, 2); fetched != 0 {
+		t.Fatalf("expected cached fetch for seeded window, got %d", fetched)
+	}
+	state1 = sc.GetWindowState(stateID, 1, 10).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state1.Clear()
+
+	if fetched := sc.PrepareWindowStateBatch([]int64{2}, []int64{20}, []uint16{stateID}, 3); fetched != 1 {
+		t.Fatalf("expected cold fetch for second window, got %d", fetched)
+	}
+
+	deleted := FetchDirectWindowState[*stateType.ValueState[*tuple.Tuple1[int64]]](sc, 1, 10, stateID)
+	if _, ok := deleted.Get(); ok {
+		t.Fatalf("expected deleted window to be removed from backend on eviction")
+	}
+}
+
+func TestCrossBatchWindowDirtyEvictionFlushesAppendedState(t *testing.T) {
+	sc, stateID := newCrossBatchWindowListStateClientWithCapacity(1)
+
+	if fetched := sc.PrepareWindowStateBatch([]int64{1}, []int64{10}, []uint16{stateID}, 1); fetched != 1 {
+		t.Fatalf("expected cold fetch for first window, got %d", fetched)
+	}
+	state1 := sc.GetWindowState(stateID, 1, 10).(*stateType.ListState[*tuple.Tuple1[int64]])
+	state1.Add(tuple.NewTuple1(int64(111)))
+
+	if fetched := sc.PrepareWindowStateBatch([]int64{2}, []int64{20}, []uint16{stateID}, 2); fetched != 1 {
+		t.Fatalf("expected cold fetch for second window, got %d", fetched)
+	}
+
+	backendState := FetchDirectWindowState[*stateType.ListState[*tuple.Tuple1[int64]]](sc, 1, 10, stateID)
+	values := backendState.Get()
+	if len(values) != 1 || values[0].V1 != 111 {
+		t.Fatalf("expected appended window eviction to merge value 111, got %v", values)
+	}
+}
+
+func TestWindowPrefetchReconcileFlushesDirtyEviction(t *testing.T) {
+	sc, stateID := newCrossBatchWindowStateClientWithCapacity(1)
+
+	if fetched := sc.PrepareWindowStateBatch([]int64{1}, []int64{10}, []uint16{stateID}, 1); fetched != 1 {
+		t.Fatalf("expected cold fetch for first window, got %d", fetched)
+	}
+	state1 := sc.GetWindowState(stateID, 1, 10).(*stateType.ValueState[*tuple.Tuple1[int64]])
+	state1.Set(tuple.NewTuple1(int64(111)))
+
+	sc.PrefetchWindowStateBatch([]int64{2}, []int64{20}, []uint16{stateID}, 2)
+	if fetched := sc.PrepareWindowStateBatch([]int64{2}, []int64{20}, []uint16{stateID}, 2); fetched != 1 {
+		t.Fatalf("expected prepare to consume one prefetched window, got %d", fetched)
+	}
+
+	backendState := FetchDirectWindowState[*stateType.ValueState[*tuple.Tuple1[int64]]](sc, 1, 10, stateID)
+	backendVal, ok := backendState.Get()
+	if !ok || backendVal.V1 != 111 {
+		t.Fatalf("expected reconcile eviction to flush value 111, got ok=%v value=%v", ok, backendVal)
 	}
 }
 

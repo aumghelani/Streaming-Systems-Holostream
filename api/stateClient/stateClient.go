@@ -359,11 +359,11 @@ func (sc *StateClient[K]) handleSimpleEviction(stateID uint16, evictedKey K, evi
 		return
 	}
 	// check if state was modified or appended locally (ie dirty)
-	if val.IsUpdated() || val.IsAppended() {
-		//log.Printf("caught dirty write during fetch, flushing key %v to backend", evictedKey)
+	if val.IsUpdated() || (!sc.allowIncrementalSerialization && val.IsAppended()) || val.IsAppended() {
+		// log.Printf("caught dirty write during fetch, flushing key %v to backend", evictedKey)
 		serializedKey, _ := sc.encodeSimpleKey(evictedKey, stateID)
 		if serializer, ok := sc.cache[stateID].(EvictionSerializer); ok {
-			if val.IsUpdated() {
+			if val.IsUpdated() || (!sc.allowIncrementalSerialization && val.IsAppended()) {
 				serializedData := serializer.SerializeEvictedValue(evictedVal)
 				sc.stateService.SetOne(serializedKey, serializedData)
 			} else if val.IsAppended() {
@@ -376,7 +376,45 @@ func (sc *StateClient[K]) handleSimpleEviction(stateID uint16, evictedKey K, evi
 		serializedKey, _ := sc.encodeSimpleKey(evictedKey, stateID)
 		sc.stateService.DeleteOne(serializedKey)
 	}
+}
 
+func (sc *StateClient[K]) handleWindowEviction(
+	stateID uint16,
+	evictedKey K,
+	windowStart int64,
+	evictedVal any,
+) {
+	val, ok := evictedVal.(stateType.StateType)
+	if !ok || !val.HasValue() {
+		return
+	}
+	serializedKey, _ := sc.encodeWindowKey(evictedKey, windowStart, stateID)
+	if val.IsUpdated() || (!sc.allowIncrementalSerialization && val.IsAppended()) || val.IsAppended() {
+		serializer, ok := sc.cache[stateID].(EvictionSerializer)
+		if !ok {
+			log.Fatalf("window cache does not support eviction serialization")
+		}
+		if val.IsUpdated() || (!sc.allowIncrementalSerialization && val.IsAppended()) {
+			serializedData := serializer.SerializeEvictedValue(evictedVal)
+			sc.stateService.SetOne(serializedKey, serializedData)
+		} else {
+			serializedData := serializer.SerializeEvictedValueInc(evictedVal)
+			sc.stateService.MergeOne(serializedKey, serializedData)
+		}
+		val.MarkClean()
+		return
+	}
+	if val.IsDeleted() {
+		sc.stateService.DeleteOne(serializedKey)
+	}
+}
+
+func windowEvictionAwareCache[K comparable](cache stateCache.StateCache[K]) stateCache.WindowEvictionAwareCache[K] {
+	windowCache, ok := cache.(stateCache.WindowEvictionAwareCache[K])
+	if !ok {
+		log.Fatalln("window state cache does not support eviction-aware inserts")
+	}
+	return windowCache
 }
 
 func (sc *StateClient[K]) fetchSimpleStateCrossBatchFromContext(
@@ -423,7 +461,7 @@ func (sc *StateClient[K]) fetchSimpleStateCrossBatchFromContext(
 			for i := range values {
 				key := missKeys[i]
 				if !sc.cache[stateID].HasSimpleState(key) {
-					//sc.cache[stateID].PutSimpleStateFromSerialized(key, values[i])
+					// sc.cache[stateID].PutSimpleStateFromSerialized(key, values[i])
 					// save the vals returned by PutSimpleStateetc
 					evictedKey, evictedVal, isEvicted := sc.cache[stateID].PutSimpleStateFromSerialized(key, values[i])
 					if isEvicted {
@@ -605,11 +643,15 @@ func (sc *StateClient[K]) fetchWindowStateCrossBatchFromContext(
 	)
 	for _, stateID := range ctx.stateIDs {
 		if values, ok := serializedValues[stateID]; ok {
+			windowCache := windowEvictionAwareCache(sc.cache[stateID])
 			for i := range values {
 				key := missKeys[i]
 				windowStart := missTimestamps[i]
 				if !sc.cache[stateID].HasWindowState(key, windowStart) {
-					sc.cache[stateID].PutWindowStateFromSerialized(key, windowStart, values[i])
+					evictedKey, evictedVal, isEvicted := windowCache.PutWindowStateFromSerializedAndGetWindowEviction(key, windowStart, values[i])
+					if isEvicted {
+						sc.handleWindowEviction(stateID, evictedKey.Key, evictedKey.WindowStart, evictedVal)
+					}
 				}
 			}
 		}
@@ -684,12 +726,16 @@ func (sc *StateClient[K]) reconcileWindowPrefetchResult(
 		if !ok {
 			continue
 		}
+		windowCache := windowEvictionAwareCache(sc.cache[stateID])
 		for i, key := range result.ctx.dedupedKeys {
 			windowStart := result.ctx.dedupedWindowStartTimes[i]
 			if sc.cache[stateID].HasWindowState(key, windowStart) {
 				continue
 			}
-			sc.cache[stateID].PutWindowStateFromSerialized(key, windowStart, values[i])
+			evictedKey, evictedVal, isEvicted := windowCache.PutWindowStateFromSerializedAndGetWindowEviction(key, windowStart, values[i])
+			if isEvicted {
+				sc.handleWindowEviction(stateID, evictedKey.Key, evictedKey.WindowStart, evictedVal)
+			}
 			inserted++
 		}
 	}

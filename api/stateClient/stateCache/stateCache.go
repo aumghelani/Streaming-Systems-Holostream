@@ -30,6 +30,12 @@ type WindowCacheKey[K comparable] struct {
 	WindowStart int64
 }
 
+// WindowEvictionAwareCache exposes window-specific insertion APIs that preserve
+// the full compound key when an insert triggers eviction.
+type WindowEvictionAwareCache[K comparable] interface {
+	PutWindowStateFromSerializedAndGetWindowEviction(K, int64, []byte) (WindowCacheKey[K], any, bool)
+}
+
 type StateCache[K comparable] interface {
 	// Setup at task placement time. Input: if allow incremental serialization
 	// at state flush (this is only needed for ListState with append-only)
