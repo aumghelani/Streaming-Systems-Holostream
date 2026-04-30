@@ -38,9 +38,36 @@ fi
 
 export PATH="$PATH:/usr/local/go/bin"
 
+HS_ENV_VARS=(
+  HS_REUSE_LEVEL
+  HS_EVENT_RATE
+  HS_MAX_RECORDS
+  HS_MODE
+  HS_BATCH_OVERLAP
+  HS_CACHE_CAPACITY
+)
+
+build_env_prefix() {
+  local prefix=""
+  local value=""
+  for var_name in "${HS_ENV_VARS[@]}"; do
+    value="${!var_name:-}"
+    if [ -n "$value" ]; then
+      prefix+="$var_name=$(printf '%q' "$value") "
+    fi
+  done
+  printf '%s' "$prefix"
+}
+
+ENV_PREFIX="$(build_env_prefix)"
+
 # 1. Build
-echo "[distribute] Building binaries..."
-make build
+if [ "${SKIP_BUILD:-0}" = "1" ]; then
+  echo "[distribute] Skipping build (SKIP_BUILD=1)"
+else
+  echo "[distribute] Building binaries..."
+  make build
+fi
 
 # 2. Distribute worker binary + chosen config
 for node in "${NODES[@]}"; do
@@ -52,7 +79,7 @@ done
 
 # 3. Start coordinator (background, log to coordinator.log)
 echo "[distribute] Starting coordinator with $CONFIG_FILE ..."
-nohup "$BIN_DIR/coordinator" "$CONFIG_FILE" > coordinator.log 2>&1 &
+nohup env ${ENV_PREFIX}"$BIN_DIR/coordinator" "$CONFIG_FILE" > coordinator.log 2>&1 &
 COORD_PID=$!
 echo "[distribute] Coordinator PID: $COORD_PID"
 
@@ -72,7 +99,7 @@ for (( i=0; i<TOTAL_WORKERS; i++ )); do
   echo "[distribute] Worker $i on $TARGET_NODE (ports $DATA_PORT/$STATE_PORT)..."
 
   ssh -n -f "$USER_NAME@$TARGET_NODE" \
-    "cd $REMOTE_PATH && nohup ./bin/worker $DATA_PORT $STATE_PORT $REMOTE_CONFIG_BASENAME > $WORKER_LOG 2>&1 &"
+    "cd $REMOTE_PATH && nohup env ${ENV_PREFIX}./bin/worker $DATA_PORT $STATE_PORT $REMOTE_CONFIG_BASENAME > $WORKER_LOG 2>&1 &"
 
   ((DATA_PORT++))
   ((STATE_PORT++))

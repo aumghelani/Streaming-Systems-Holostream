@@ -35,6 +35,9 @@ except ImportError:
     HAS_MATPLOTLIB = False
 
 
+PLOT_TIMESERIES_SMOOTHING_WINDOW = 5
+
+
 def find_metric_dbs(results_dir):
     """Return {experiment_name -> db_path} for every subdir with a metricCollector.db."""
     dbs = {}
@@ -80,6 +83,23 @@ def query_metric_series(db_path, metric_type):
         rows = []
     conn.close()
     return rows
+
+
+def moving_average(values, window):
+    """Return a trailing moving average with the same length as input."""
+    if window <= 1 or not values:
+        return values
+
+    smoothed = []
+    running_sum = 0.0
+    for idx, value in enumerate(values):
+        running_sum += value
+        if idx >= window:
+            running_sum -= values[idx - window]
+        current_window = min(idx + 1, window)
+        smoothed.append(running_sum / current_window)
+
+    return smoothed
 
 
 def extract_summary(db_path):
@@ -207,7 +227,8 @@ def plot_timeseries(dbs, metric_type, ylabel, title, output_path):
             continue
         # X axis is the index of each reporting interval (each row is ~1s of data).
         values = [r[1] / 1e6 if "Time" in metric_type else r[1] for r in rows]
-        ax.plot(range(len(values)), values, label=name, linewidth=1.2, alpha=0.8)
+        smoothed_values = moving_average(values, PLOT_TIMESERIES_SMOOTHING_WINDOW)
+        ax.plot(range(len(smoothed_values)), smoothed_values, label=name, linewidth=1.2, alpha=0.8)
         has_any = True
     if not has_any:
         plt.close()
@@ -241,7 +262,16 @@ def main():
         default="benchmarks/summary.csv",
         help="Where to save the CSV summary.",
     )
+    parser.add_argument(
+        "--timeseries-smoothing-window",
+        type=int,
+        default=5,
+        help="Trailing moving-average window for time-series plots. Use 1 to disable smoothing.",
+    )
     args = parser.parse_args()
+
+    global PLOT_TIMESERIES_SMOOTHING_WINDOW
+    PLOT_TIMESERIES_SMOOTHING_WINDOW = max(1, args.timeseries_smoothing_window)
 
     dbs = find_metric_dbs(args.results_dir)
     if not dbs:

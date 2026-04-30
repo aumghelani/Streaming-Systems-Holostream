@@ -1,10 +1,10 @@
 package test
 
 import (
-	"time"
-	//"math/rand"
-
 	"log"
+	"time"
+
+	//"math/rand"
 
 	"github.com/CS-551/HoloStream/api/dataflow"
 	"github.com/CS-551/HoloStream/api/stateClient/stateType"
@@ -14,14 +14,14 @@ import (
 	"github.com/CS-551/HoloStream/api/tuple"
 	rateLimiter "github.com/CS-551/HoloStream/query/rateLimiter"
 
-	//source "github.com/CS-551/HoloStream/api/dataflow/source.go"
+	// source "github.com/CS-551/HoloStream/api/dataflow/source.go"
 
 	ka "github.com/CS-551/HoloStream/api/keyAssigner"
 	models "github.com/CS-551/HoloStream/query/test/models"
 	testSource "github.com/CS-551/HoloStream/query/test/sourceFunc"
 )
 
-func CreateTestDataflow(reuseLevel string, eventRate int, maxRecords int, mode string, batchOverlap string, cacheCapacity int ) *dataflow.Dataflow {
+func CreateTestDataflow(reuseLevel string, eventRate int, maxRecords int, mode string, batchOverlap string, cacheCapacity int) *dataflow.Dataflow {
 	df := dataflow.NewDataflow()
 
 	// rateLimiter setup
@@ -51,7 +51,7 @@ func CreateTestDataflow(reuseLevel string, eventRate int, maxRecords int, mode s
 	keyAssigner := ka.NewKeyAssigner(keyGetter)
 
 	// sink operator
-	var numProcessedRecords = 0
+	numProcessedRecords := 0
 	sinkOperator := dataflow.NewSink(
 		"testSink",
 		func(t *models.TestRecord) {
@@ -75,7 +75,7 @@ func CreateTestDataflow(reuseLevel string, eventRate int, maxRecords int, mode s
 		mapperOperator := dataflow.NewStatefulMapper[*models.TestRecord, *models.TestRecord, int, *stateType.ValueState[*tuple.Tuple1[int]]](
 			"testStatefulMapper", keyAssigner, mapperFunc,
 		)
-		mapperOperator.SetParallelism(1)
+		mapperOperator.SetParallelism(2)
 		dataflow.AddOperator(df, mapperOperator)
 		dataflow.Add1To1Stream(df, sourceOperator, mapperOperator)
 		dataflow.Add1To1Stream(df, mapperOperator, sinkOperator)
@@ -127,10 +127,8 @@ func CreateTestDataflow(reuseLevel string, eventRate int, maxRecords int, mode s
 	return df
 }
 
-
-
-//// ADDING ADDITIONAL/ALTENRATIVE TEST DATAFLOW THAT CAN SPECIFY BATCH OVERLAP
-func CreateTestDataflowBatchOverlap(reuseLevel string, eventRate int, maxRecords int, mode string, batchOverlap string, cacheCapacity int ) *dataflow.Dataflow {
+// // ADDING ADDITIONAL/ALTENRATIVE TEST DATAFLOW THAT CAN SPECIFY BATCH OVERLAP
+func CreateTestDataflowBatchOverlap(reuseLevel string, eventRate int, maxRecords int, mode string, batchOverlap string, cacheCapacity int) *dataflow.Dataflow {
 	df := dataflow.NewDataflow()
 
 	// rateLimiter setup
@@ -160,7 +158,7 @@ func CreateTestDataflowBatchOverlap(reuseLevel string, eventRate int, maxRecords
 	keyAssigner := ka.NewKeyAssigner(keyGetter)
 
 	// sink operator
-	var numProcessedRecords = 0
+	numProcessedRecords := 0
 	sinkOperator := dataflow.NewSink(
 		"testSink",
 		func(t *models.TestRecord) {
@@ -184,7 +182,7 @@ func CreateTestDataflowBatchOverlap(reuseLevel string, eventRate int, maxRecords
 		mapperOperator := dataflow.NewStatefulMapper[*models.TestRecord, *models.TestRecord, int, *stateType.ValueState[*tuple.Tuple1[int]]](
 			"testStatefulMapper", keyAssigner, mapperFunc,
 		)
-		mapperOperator.SetParallelism(1)
+		mapperOperator.SetParallelism(2)
 		dataflow.AddOperator(df, mapperOperator)
 		dataflow.Add1To1Stream(df, sourceOperator, mapperOperator)
 		dataflow.Add1To1Stream(df, mapperOperator, sinkOperator)
@@ -198,7 +196,7 @@ func CreateTestDataflowBatchOverlap(reuseLevel string, eventRate int, maxRecords
 			"testStatefulMapper", keyAssigner, mapperFunc,
 		)
 		mapperOperator.WriteOnly = false
-		mapperOperator.SetParallelism(1)
+		mapperOperator.SetParallelism(2)
 		dataflow.AddOperator(df, mapperOperator)
 		dataflow.Add1To1Stream(df, sourceOperator, mapperOperator)
 		dataflow.Add1To1Stream(df, mapperOperator, sinkOperator)
@@ -212,7 +210,7 @@ func CreateTestDataflowBatchOverlap(reuseLevel string, eventRate int, maxRecords
 			"testStatefulMapper", keyAssigner, mapperFunc,
 		)
 		mapperOperator.WriteOnly = true
-		mapperOperator.SetParallelism(1)
+		mapperOperator.SetParallelism(2)
 		dataflow.AddOperator(df, mapperOperator)
 		dataflow.Add1To1Stream(df, sourceOperator, mapperOperator)
 		dataflow.Add1To1Stream(df, mapperOperator, sinkOperator)
@@ -225,11 +223,11 @@ func CreateTestDataflowBatchOverlap(reuseLevel string, eventRate int, maxRecords
 			"testStatefulMapper", keyAssigner, mapperFunc,
 		)
 		mapperOperator.WriteOnly = true
-		mapperOperator.SetParallelism(1)
+		mapperOperator.SetParallelism(2)
 		dataflow.AddOperator(df, mapperOperator)
 		dataflow.Add1To1Stream(df, sourceOperator, mapperOperator)
 		dataflow.Add1To1Stream(df, mapperOperator, sinkOperator)
-	
+
 	}
 
 	return df

@@ -16,3 +16,6 @@ __pycache__/
 
 # Results folder
 results/
+
+# analysis folder
+analysis/

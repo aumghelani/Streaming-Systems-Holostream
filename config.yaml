@@ -4,16 +4,16 @@
 ###############################################################################
 
 # Coordinator control plane address (for Worker to register)
-#CoordinatorAddr: localhost:8888
-CoordinatorAddr: 10.10.1.1:8888
+CoordinatorAddr: localhost:8888
+# CoordinatorAddr: 10.10.1.1:8888
 
 # Coordinator API address (for client to operate on job)
-#CoordinatorAPIAddr: localhost:9999
-CoordinatorAPIAddr: 10.10.1.1:8889
+CoordinatorAPIAddr: localhost:9999
+# CoordinatorAPIAddr: 10.10.1.1:8889
 
 # Coordinator metric collector address (for worker to report metrics)
-#CoordinatorMetricCollectorAddr: localhost:8887
-CoordinatorMetricCollectorAddr: 10.10.1.1:8890
+CoordinatorMetricCollectorAddr: localhost:8887
+# CoordinatorMetricCollectorAddr: 10.10.1.1:8890
 
 # Data plane listening port of worker: will be overriden by each worker
 DataPlanePort: 8900
