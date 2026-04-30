@@ -1,0 +1,76 @@
+# config.tikv.template.yaml
+#
+# WHY: A separate config file used ONLY by the perfCloudlab runner. We do
+# NOT modify the team's existing config.yaml. The HoloStream binaries
+# (coordinator/worker) take a config path as an argument, so we can pass
+# the generated config.tikv.yaml without touching anything else.
+#
+# Placeholders are filled in by gen_config.sh:
+#   __TIKV_ADDR__         -> e.g. 10.10.1.1:2379 (PD endpoint)
+#   __STATE_CACHE_MODE__  -> batch | disabled
+#   __METRICS_DB_PATH__   -> path under data/metricDB/
+
+###############################################################################
+#                                 Basic Config                                #
+###############################################################################
+CoordinatorAddr: localhost:8888
+CoordinatorAPIAddr: localhost:9999
+CoordinatorMetricCollectorAddr: localhost:8887
+DataPlanePort: 8900
+StateCommPort: 8901
+BufferSize: 20
+BufferSleepInterval: 1ms
+BatchSize: 32768
+PreAllocatedBatchInitCapacity: 2000
+EnablePendingBatchTimeout: true
+PendingBatchTimeoutInterval: 200ms
+TaskPlacementPolicy: "random"
+CustomTaskPlacementFile: "./scripts/taskPlacement/customPlacement.txt"
+
+###############################################################################
+#                           State Service Config                              #
+###############################################################################
+
+# TiKV backend - this is the whole point of running on CloudLab.
+StateBackendType: tikv
+TiKVAddr: __TIKV_ADDR__
+
+# Pebble settings (unused for tikv but kept for compatibility)
+PebbleDisableWAL: true
+PebbleMemTableSize: 67108864
+PebbleSyncOnWrite: false
+
+StateMigrationChunkSize: 1048576
+
+# Cache strategy. Toggled per experiment by run_perf_cloudlab.sh.
+StateCacheMode: __STATE_CACHE_MODE__
+PrefetchBatch: false
+CrossBatchEvictionPolicy: lru
+CrossBatchCacheCapacity: 10000
+
+###############################################################################
+#                         Configs for key partitioning                        #
+###############################################################################
+NumBuckets: 4096
+HashFuncType: murmurhash
+KeyHashSeed: 1234
+PartitionPolicy: consistent-hashing
+HashPartitionNumTokens: 5
+HashPartitionSeeds: [1, 2, 3, 4, 5]
+
+###############################################################################
+#                           Metrics related config                            #
+###############################################################################
+MetricsInterval: 1s
+MetricsDBPath: __METRICS_DB_PATH__
+
+###############################################################################
+#                        Configs for reconfiguration                          #
+###############################################################################
+ReconfigProtocol: stop-and-restart
+
+###############################################################################
+#                                  DEBUG Flag                                 #
+###############################################################################
+DebugMode: false
+WatermarkDebug: false

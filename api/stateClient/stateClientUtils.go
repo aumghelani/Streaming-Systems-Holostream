@@ -143,3 +143,26 @@ func (sc *StateClient[K]) serializeMultiStateKeys(
 		)
 	}
 }
+
+// Serialize window keys if more than 1 state is requested. This is called for
+// multi-state operators.
+func (sc *StateClient[K]) serializeMultiStateWindowKeys(
+	serializedKeyTemplate []byte,
+	stateIDs []uint16,
+) {
+
+	// The field op_id, bucket_id, and key are the same as
+	// serializedKeyTemplate, we simply override state_id for each state.
+	for _, stateID := range stateIDs {
+
+		serializedKeyCopy := make([]byte, len(serializedKeyTemplate))
+		copy(serializedKeyCopy, serializedKeyTemplate)
+
+		// Only state_id needs to be override for the new key
+		sc.encodeStateID(serializedKeyCopy, stateID)
+		sc.serializedKeys[stateID] = append(
+			sc.serializedKeys[stateID],
+			serializedKeyCopy,
+		)
+	}
+}

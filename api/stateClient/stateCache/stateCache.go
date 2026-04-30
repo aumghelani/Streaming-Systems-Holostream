@@ -16,11 +16,30 @@ We have 2 state cache implementations:
 - WindowStateCache: nested mapping from key to (timestamp to value)
 */
 
-type StateCache[K comparable] interface {
+type EvictionPolicy[T comparable] interface {
+	OnInsert(key T)
+	OnAccess(key T)
+	OnDelete(key T)
+	Reset()
+	Size() int        // number of keys in cache rn
+	Evict() (T, bool) // T: key to be evicted, bool is whether that key exists/ was found
+}
 
+type WindowCacheKey[K comparable] struct {
+	Key         K
+	WindowStart int64
+}
+
+// WindowEvictionAwareCache exposes window-specific insertion APIs that preserve
+// the full compound key when an insert triggers eviction.
+type WindowEvictionAwareCache[K comparable] interface {
+	PutWindowStateFromSerializedAndGetWindowEviction(K, int64, []byte) (WindowCacheKey[K], any, bool)
+}
+
+type StateCache[K comparable] interface {
 	// Setup at task placement time. Input: if allow incremental serialization
 	// at state flush (this is only needed for ListState with append-only)
-	Setup(bool)
+	Setup(bool, int, string)
 
 	// Clear the cache: reset the cache map to nil.
 	// We adopt per-batch cache. CleanUp() is used to clear the cache before
@@ -31,6 +50,9 @@ type StateCache[K comparable] interface {
 	// Check if the cache is unset. Safety check: raise error if accessing
 	// unset cache.
 	IsUnset() bool
+
+	// Runs eviction when cross batch caching is on
+	EvictIfNeeded() (K, any, bool) // adding return vals for dirty write prevention
 
 	/**************************************************************************
 							 APIs for SimpleStateCache
@@ -60,12 +82,18 @@ type StateCache[K comparable] interface {
 	// exist the requested key though it could be an empty state.
 	GetSimpleState(K) any
 
+	ConfigureSimpleEvictionPolicy(policy EvictionPolicy[K], capacity int)
+
 	/**************************************************************************
 							 APIs for WindowStateCache
 	**************************************************************************/
 
+	// configure cross batch cache eviction policy for window state cache
+	ConfigureWindowEvictionPolicy(policy EvictionPolicy[WindowCacheKey[K]], capacity int)
+
 	// Set cache with pre-fetched serialized values.
 	SetWindowStateCache([]K, []int64, [][]byte)
+	PutWindowStateFromSerialized(K, int64, []byte) (K, any, bool)
 
 	// Identify state in the cache that needs to be flushed to StateService
 	// (updated since last fetch). This includes both updated states and states
@@ -89,11 +117,19 @@ type StateCache[K comparable] interface {
 	// from the cache. There must exist the requested key though it could be an
 	// empty state.
 	GetWindowState(K, int64) any
+
+	HasSimpleState(key K) bool
+	HasWindowState(key K, windowStart int64) bool
+	PutSimpleState(key K, value any) (K, any, bool)
+	PutSimpleStateFromSerialized(key K, serializedValue []byte) (K, any, bool)
+	DeleteSimpleState(key K)
+	MarkClean(key K)
+	DeleteWindowState(key K, windowStart int64)
+	MarkWindowStateClean(key K, windowStart int64)
 }
 
 // Common struct for both SimpleStateCache and WindowStateCache.
 type StateCacheBase[V stateType.StateType] struct {
-
 	// Allow incremental serialization for state flush. This is only used for
 	// ListState with append operation. If enabled and ListState update is
 	// append-only, we only serialize the newly appended values for flush.
@@ -116,7 +152,6 @@ func newStateCacheBase[V stateType.StateType]() *StateCacheBase[V] {
 
 // Setup at runtime (task placement time) - init codec
 func (s *StateCacheBase[V]) setup(allowIncSerialization bool) {
-
 	var v V
 	v = v.New().(V)
 	s.valueEncoder = v.GetTupleEncoder()

@@ -2,6 +2,7 @@ package dataflow
 
 import (
 	"log"
+	"sync/atomic"
 
 	"github.com/CS-551/HoloStream/api/collector"
 	ka "github.com/CS-551/HoloStream/api/keyAssigner"
@@ -42,6 +43,8 @@ type Join[OUT, IN1, IN2 tuple.Tuple, K comparable, V1 stateType.StateType, V2 st
 	// UDF that takes 1 input record from the 2nd upstream and output 0 or more
 	// output records
 	F2 func(IN2, V1, V2, collector.Collector)
+
+	batchGeneration uint64
 }
 
 // Type validation at compile time
@@ -101,6 +104,7 @@ func (j *Join[OUT, IN1, IN2, K, V1, V2]) ProcessBatch(
 	workUnit buffer.WorkUnit,
 	subSupplierName string,
 ) {
+	generation := atomic.AddUint64(&j.batchGeneration, 1)
 	switch subSupplierName {
 	case j.UpstreamName1:
 		processBatchJoin(
@@ -111,6 +115,7 @@ func (j *Join[OUT, IN1, IN2, K, V1, V2]) ProcessBatch(
 			j.StateID2,
 			j.F1,
 			j.Collector,
+			generation,
 		)
 	case j.UpstreamName2:
 		processBatchJoin(
@@ -121,6 +126,7 @@ func (j *Join[OUT, IN1, IN2, K, V1, V2]) ProcessBatch(
 			j.StateID2,
 			j.F2,
 			j.Collector,
+			generation,
 		)
 	default:
 		log.Fatalf(
@@ -140,6 +146,45 @@ func (j *Join[OUT, IN1, IN2, K, V1, V2]) OutputTupleType1() OUT {
 	panic("Uninvokable: this is for compile time check")
 }
 
+// Prefetch triggers async state fetch for next batch
+func (j *Join[OUT, IN1, IN2, K, V1, V2]) Prefetch() {
+	if j.StateClient.IsCacheDisabled() || !j.StateClient.IsCrossBatchEnabled() {
+		return
+	}
+	// Peek at next batch
+	nextBatch, subSupplierName := j.Supplier.PeekWorkUnit()
+	if nextBatch == nil {
+		return
+	}
+	nextGeneration := atomic.LoadUint64(&j.batchGeneration) + 1
+
+	// Determine which keyAssigner and stateIDs based on which upstream
+	var keys []K
+	switch subSupplierName {
+	case j.UpstreamName1:
+		batch, ok := nextBatch.(*buffer.Batch[IN1])
+		if !ok {
+			return
+		}
+		keys = make([]K, batch.TotalNumRecords)
+		for i, record := range batch.Records[0:batch.TotalNumRecords] {
+			keys[i] = j.KeyAssigner1.GetKey(record)
+		}
+		j.StateClient.PrefetchSimpleStateBatch(keys, []uint16{j.StateID1, j.StateID2}, nextGeneration)
+
+	case j.UpstreamName2:
+		batch, ok := nextBatch.(*buffer.Batch[IN2])
+		if !ok {
+			return
+		}
+		keys = make([]K, batch.TotalNumRecords)
+		for i, record := range batch.Records[0:batch.TotalNumRecords] {
+			keys[i] = j.KeyAssigner2.GetKey(record)
+		}
+		j.StateClient.PrefetchSimpleStateBatch(keys, []uint16{j.StateID1, j.StateID2}, nextGeneration)
+	}
+}
+
 /******************************************************************************
 							Utils for Join operator
 ******************************************************************************/
@@ -154,6 +199,7 @@ func processBatchJoin[IN tuple.Tuple, K comparable, V1 stateType.StateType, V2 s
 	stateID2 uint16,
 	f func(IN, V1, V2, collector.Collector),
 	collector collector.Collector,
+	generation uint64,
 ) {
 	batch, ok := workUnit.(*buffer.Batch[IN])
 	if !ok {
@@ -205,7 +251,7 @@ func processBatchJoin[IN tuple.Tuple, K comparable, V1 stateType.StateType, V2 s
 	}
 
 	// Prefetch the batch state to memory before processing
-	sc.FetchSimpleState(keys, []uint16{stateID1, stateID2})
+	sc.PrepareSimpleStateBatch(keys, []uint16{stateID1, stateID2}, generation)
 
 	for i, record := range batch.Records[0:batch.TotalNumRecords] {
 

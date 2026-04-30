@@ -1,0 +1,10 @@
+{
+  "WorkDir": "~/disaggregated-streaming",
+  "AllNodeIPs": ["10.10.1.1"],
+  "KafkaClusterIPs": [],
+  "ProducerIPs": [],
+  "WorkerIPs": ["10.10.1.1"],
+  "TotalRuntimeSeconds": 300,
+  "MapperParallelism": 1,
+  "SinkParallelism": 1
+}

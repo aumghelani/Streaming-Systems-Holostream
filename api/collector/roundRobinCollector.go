@@ -99,7 +99,7 @@ func (c *RoundRobinCollector[T]) Emit(t tuple.Tuple) {
 	}
 
 	// Add the record to the current batch
-	c.CurBatch.AddRecord(t.(T), recordSize)
+	c.CurBatch.AddRecord(t.(T).Copy().(T), recordSize)
 
 	// If this is source with watermark generator added, update the max
 	// record timestamp

@@ -18,7 +18,6 @@ import (
 // Supplier defines and manages all upstream-related structures of the operator.
 
 type Supplier interface {
-
 	// Setup Suplier at task placement time
 	Setup(*utils.OperatorSetupParas)
 
@@ -28,6 +27,9 @@ type Supplier interface {
 	// Return one buffer element and which upstream operator (operator name) it
 	// comes from.
 	GetWorkUnit() (buffer.WorkUnit, string)
+
+	// PeekWorkUnit checks if there's a succeeding batch ready without consuming it
+	PeekWorkUnit() (buffer.WorkUnit, string)
 
 	// Init a new upstream when a new upstream connection is established
 	InitNewUpstream(net.Conn)
@@ -86,7 +88,6 @@ func NewSupplierBase(
 	operatorName string,
 	expectedNumSubSuppliers int,
 ) *SupplierBase {
-
 	subSuppliers := make(map[string]SubSupplier)
 	return &SupplierBase{
 		OperatorName:            operatorName,
@@ -101,7 +102,6 @@ func NewSupplierBase(
 
 // Setup at task placement time
 func (s *SupplierBase) Setup(para *utils.OperatorSetupParas) {
-
 	s.Config = para.Config
 	s.TaskWatermark = buffer.NewWatermark(-1)
 	s.ExpectNumUpstream = para.ExpectNumUpstream
@@ -127,7 +127,6 @@ func (s *SupplierBase) Setup(para *utils.OperatorSetupParas) {
 
 // Add a new SubSupplier at JobGraph construction phase
 func (s *SupplierBase) AddSubSupplier(subSupplier SubSupplier) {
-
 	if len(s.SubSuppliers) >= s.ExpectedNumSubSuppliers {
 		log.Fatalf(
 			"Supplier %s: cannot add more SubSuppliers than expected (%d)",
@@ -150,7 +149,6 @@ func (s *SupplierBase) AddSubSupplier(subSupplier SubSupplier) {
 // Triggered by upstream when connection is established -> add a new upstream
 // into the supplier
 func (s *SupplierBase) InitNewUpstream(conn net.Conn) {
-
 	// Identify the upstream operator name and connection type
 	upstreamName, isPeer := getConnectionNameAndType(conn)
 	subSupplier, ok := s.SubSuppliers[upstreamName]
@@ -189,7 +187,6 @@ func (s *SupplierBase) GetTaskWatermark() *buffer.Watermark {
 }
 
 func (s *SupplierBase) GetSubSupplierNames() []string {
-
 	subSupplierNames := make([]string, 0, len(s.SubSuppliers))
 	for name := range s.SubSuppliers {
 		subSupplierNames = append(subSupplierNames, name)
@@ -214,7 +211,6 @@ func (s *SupplierBase) NotifyShuttingDown() {
 // 1. upstream operator name
 // 2. if the connection is a peer connection
 func getConnectionNameAndType(conn net.Conn) (string, bool) {
-
 	buf := make([]byte, 8)
 	err := network.ReadAll(conn, buf, 8)
 	if err != nil {
@@ -254,7 +250,6 @@ func getConnectionNameAndType(conn net.Conn) (string, bool) {
 
 // Get total number of upstreams across all SubSuppliers
 func (s *SupplierBase) getNumUpstreams() int {
-
 	total := 0
 	for _, subSupplier := range s.SubSuppliers {
 		total += subSupplier.GetNumUpstreams()
@@ -270,7 +265,6 @@ func (s *SupplierBase) preprocessWorkUnit(
 	workUnit buffer.WorkUnit,
 	subSupplierame string,
 ) (buffer.WorkUnit, bool) {
-
 	switch workUnit.GetType() {
 
 	case buffer.BatchWorkUnit:
@@ -330,7 +324,6 @@ func (s *SupplierBase) preprocessWorkUnit(
 // [stop-and-restart] Receive a DrainBarrier and check if all upstreams have
 // received it
 func (s *SupplierBase) handleDrainBarrier() bool {
-
 	s.DrainBarrierCounter += 1
 	totalNumUpstreams := s.getNumUpstreams()
 	if s.DrainBarrierCounter == totalNumUpstreams {
@@ -356,7 +349,6 @@ func (s *SupplierBase) handleWatermark(
 	wmWorkUnit buffer.WorkUnit,
 	subSupplierame string,
 ) (*buffer.Watermark, bool) {
-
 	wm, ok := wmWorkUnit.(*buffer.Watermark)
 	if !ok {
 		log.Fatalf("Supplier handleWatermark(): intput should be wm type\n")
@@ -388,7 +380,6 @@ func (s *SupplierBase) handleWatermark(
 // to the task, otherwise return false. If any upstream WM is unset, it means we
 // haven't received any watermark from that upstream yet, also return false.
 func (s *SupplierBase) checkTaskWatermarkProgress() (*buffer.Watermark, bool) {
-
 	curMinWM := buffer.NewWatermark(math.MaxInt64)
 
 	for _, subSupplier := range s.SubSuppliers {

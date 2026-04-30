@@ -13,7 +13,6 @@ import (
 )
 
 type Worker struct {
-
 	// Global config
 	Config *configuration.Configuration
 
@@ -46,7 +45,6 @@ func NewWorker(
 	config *configuration.Configuration,
 	df *dataflow.Dataflow,
 ) *Worker {
-
 	return &Worker{
 		Config: config,
 		// Collect user-defined dataflow
@@ -58,7 +56,6 @@ func NewWorker(
 }
 
 func (w *Worker) Run() {
-
 	// Start the state comm service for external state access
 	go w.startStateCommService(w.StateService)
 
@@ -73,11 +70,9 @@ func (w *Worker) Run() {
 
 	// Run the task
 	if w.AssignedTask.IsSource() {
-
 		// This is a source task - Execute source method
 		w.AssignedTask.RunSource()
 	} else {
-
 		// This is a non-source task - start the main loop and consume input
 
 		for {
@@ -92,6 +87,11 @@ func (w *Worker) Run() {
 
 			case buffer.BatchWorkUnit:
 				// WorkUnit is a batch of data records
+
+				// Trigger prefetch for next batch (if enabled)
+				if w.Config.PrefetchBatch {
+					go w.AssignedTask.Prefetch()
+				}
 
 				// Update input-related metrics in MetricCollector
 				w.AssignedTask.UpdateInputMetrics(workUnit)

@@ -1,49 +1,63 @@
 package sourceFunc
 
 import (
-	"time"
 	"math/rand"
+	"time"
 
 	"github.com/CS-551/HoloStream/api/collector"
 	//"github.com/CS-551/HoloStream/api/dataflow"
 	//"github.com/CS-551/HoloStream/api/tuple"
-	models "github.com/CS-551/HoloStream/query/test/models"
 	rateLimiter "github.com/CS-551/HoloStream/query/rateLimiter"
+	models "github.com/CS-551/HoloStream/query/test/models"
 )
-
-
 
 func TestSourceFunc(
 	rateLimiter *rateLimiter.RateLimiter,
-	reuseLevel string, // defining two modes for runnign experiments: high vs low reuseLevel
+	reuseLevel string, // defining two modes for running experiments: high vs low reuseLevel
+	batchOverlap string, // "full", "partial", "sliding", or "none"
+	cacheCapacity int,
 	maxRecords int,
-)	func(collector.Collector) {
+) func(collector.Collector) {
 	return func(co collector.Collector) {
 		var uniqueKeyNum int64 = 0
-		var recordsEmitted = 0 
+		var recordsEmitted = 0
+		batchIndex := 0
+		// Keep the working key set smaller than cache capacity so overlap has a
+		// measurable effect in experiments.
+		var uniqueKeysPerBatch int
+		if cacheCapacity > 0 {
+			uniqueKeysPerBatch = int(float64(cacheCapacity) * 0.7)
+		} else {
+			uniqueKeysPerBatch = 100
+		}
 		for recordsEmitted < maxRecords {
-			startTime := time.Now()	// get start time
-			eventRate := rateLimiter.GetRateLimit() // rate limit set in dataflow
-			currentEvent:= 0
+			startTime := time.Now()
+			eventRate := rateLimiter.GetRateLimit()
+			var baseKey int64
+			if reuseLevel == "high" {
+				shiftAmount := batchShiftAmount(batchOverlap, uniqueKeysPerBatch)
+				baseKey = int64(batchIndex * shiftAmount)
+			}
+
+			currentEvent := 0
 			for currentEvent < eventRate && recordsEmitted < maxRecords {
 				var key int64
-				if reuseLevel == "high"{
-					key = int64(rand.Intn(20)) // pre-specify number of unique keys for high reuse setting
+				if reuseLevel == "high" {
+					key = baseKey + int64(rand.Intn(uniqueKeysPerBatch))
 				} else {
 					key = uniqueKeyNum
-					uniqueKeyNum ++		// new key every time; just incrementing the key number each time
+					uniqueKeyNum++
 				}
-				// generate new record (just a tuple3 as defined in models.go)
 				record := &models.TestRecord{
 					V1: key,
-					V2: int64(rand.Intn(10) + 30), // random number 31-40; just a filler value
-					V3: time.Now().UnixMilli(), 	// timestamp
+					V2: int64(rand.Intn(10) + 30),
+					V3: time.Now().UnixMilli(),
 				}
 				co.Emit(record)
 				currentEvent++
 				recordsEmitted++
 			}
-			// to enforce rate limiter (defined in events/sec), sleep for the rest of the second after # events emitted
+			batchIndex++
 			timeElapsed := time.Since(startTime)
 			if timeElapsed < time.Second {
 				time.Sleep(time.Second - timeElapsed)
@@ -51,6 +65,38 @@ func TestSourceFunc(
 			rateLimiter.Interval++
 		}
 	}
+}
+
+func TestSourceFuncBatchOverlap(
+	rateLimiter *rateLimiter.RateLimiter,
+	reuseLevel string,
+	batchOverlap string,
+	cacheCapacity int,
+	maxRecords int,
+) func(collector.Collector) {
+	return TestSourceFunc(rateLimiter, reuseLevel, batchOverlap, cacheCapacity, maxRecords)
+}
+
+func batchShiftAmount(batchOverlap string, uniqueKeysPerBatch int) int {
+	switch batchOverlap {
+	case "full":
+		return 0
+	case "partial":
+		return maxInt(1, uniqueKeysPerBatch/2)
+	case "sliding":
+		return 1
+	case "none":
+		return uniqueKeysPerBatch
+	default:
+		return 0
+	}
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 // copied AssignTimestampAndWatermark from source api
@@ -98,7 +144,7 @@ func TestSource(
 			co.Emit(t)
 		}
 		// emit a watermark
-		
+
 	},
 )
 }

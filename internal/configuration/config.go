@@ -79,10 +79,19 @@ type Configuration struct {
 	// State is truncated into chunks of this size for migration
 	StateMigrationChunkSize uint64 `yaml:"StateMigrationChunkSize"`
 
-	// Disable the batch-oriented state cache in StateClient. When true,
-	// stateful operators fetch and flush state per record instead of using the
-	// per-batch cache.
-	DisableStateCache bool `yaml:"DisableStateCache"`
+	/**************************************************************************
+					  Cross batch caching related flags
+	**************************************************************************/
+
+	// StateCacheMode controls state access strategy: "disabled", "batch", or
+	// "cross-batch".
+	StateCacheMode string `yaml:"StateCacheMode"`
+	// PrefetchBatch triggers the worker hook that prefetches state for the next
+	// batch. StateClient forces this on for cross-batch mode.
+	PrefetchBatch bool `yaml:"PrefetchBatch"`
+	// Below two flags are ignored unless StateCacheMode is cross-batch.
+	CrossBatchEvictionPolicy string `yaml:"CrossBatchEvictionPolicy"`
+	CrossBatchCacheCapacity  int    `yaml:"CrossBatchCacheCapacity"`
 
 	/**************************************************************************
 					  Key space partitioning related configs
@@ -151,13 +160,16 @@ func Default() *Configuration {
 		TaskPlacementPolicy:            "random",
 		CustomTaskPlacementFile:        "./scripts/taskPlacement/customPlacement.txt",
 		// State service config
-		StateBackendType:        "pebble",
-		PebbleDisableWAL:        true,
-		PebbleMemTableSize:      67108864,
-		PebbleSyncOnWrite:       false,
-		TiKVAddr:                "192.168.1.101:2379",
-		StateMigrationChunkSize: 1048576,
-		DisableStateCache:       true,
+		StateBackendType:         "pebble",
+		PebbleDisableWAL:         true,
+		PebbleMemTableSize:       67108864,
+		PebbleSyncOnWrite:        false,
+		TiKVAddr:                 "192.168.1.101:2379",
+		StateMigrationChunkSize:  1048576,
+		StateCacheMode:           "batch",
+		PrefetchBatch:            false,
+		CrossBatchEvictionPolicy: "lru",
+		CrossBatchCacheCapacity:  10000,
 		// Configs for key partitioning
 		NumBuckets:             1024,
 		HashFuncType:           "murmurhash",

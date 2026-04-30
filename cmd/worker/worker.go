@@ -12,16 +12,17 @@ import (
 
 func main() {
 
-	if len(os.Args) != 3 && len(os.Args) != 5 {
+	if len(os.Args) != 4 {
 		log.Fatalln(
-			"Usage: ./worker <data-plane-port> <state-comm-port> <optional: query-name> <optional: query-config-file>",
+			"Usage: ./worker <data-plane-port> <state-comm-port> <query-config-file>",
 		)
 	}
 	dataPlanePort := os.Args[1]
 	stateCommPort := os.Args[2]
+	configPath := os.Args[3]
 
 	// Read the configuration from .yaml file
-	config := configuration.ReadConfig()
+	config := configuration.ReadConfig(configPath)
 
 	// Set the data plane port
 	config.DataPlanePort = dataPlanePort

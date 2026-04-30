@@ -27,6 +27,8 @@ As a first incremental step, we propose to bypass the cache layer entirely based
 
 ### Cross batch pre-fetching
 
+See `CROSS_BATCH_CACHING.md` for an implementation-focused walkthrough of the current cross-batch caching flow.
+
 As a first incremental solution, we propose a persistent cache strategy where the cache map is no longer cleared after each batch cycle. A defined capacity is set to prevent unbounded memory growth as keys accumulate across batches. When a new batch arrives, the operator checks the cache for each required key before issuing a read to Pebble, only performing a lookup for keys not already present in the cache. 
 
 While an operator is processing an input batch N, it will be beneficial to pre-fetch the state for batch N+1 in the background, so that when processing for N finishes, the state for N+1 is ready.

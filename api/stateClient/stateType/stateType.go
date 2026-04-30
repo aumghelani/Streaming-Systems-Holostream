@@ -18,7 +18,6 @@ import (
 // specific state type they are using
 // TODO: restrict users from calling StateType APIs
 type StateType interface {
-
 	// Allocate an empty state instance
 	New() StateType
 
@@ -46,6 +45,10 @@ type StateType interface {
 	// [ListState] Check if the state update contains append
 	IsAppended() bool
 
+	// MarkClean resets the dirty flags after a successful flush.
+	// This is used by cross-batch caching to prevent repeated flushing.
+	MarkClean()
+
 	// Codec utils
 	GetTupleEncoder() network.TupleEncoder
 	GetTupleDecoder() network.TupleDecoder
@@ -54,7 +57,6 @@ type StateType interface {
 
 // Common struct for all state types
 type StateTypeBase[V tuple.Tuple] struct {
-
 	// Flag to indicate if this is an empty state
 	// This is exposed to users when Get() is called to indicate if the state
 	// originally has value in state service
@@ -119,4 +121,9 @@ func (s *StateTypeBase[V]) GetTupleDecoder() network.TupleDecoder {
 func (s *StateTypeBase[V]) GetTupleSizer() network.TupleSizer {
 	var tuple V
 	return network.CreateSizer(reflect.TypeOf(tuple).Elem())
+}
+
+func (s *StateTypeBase[V]) MarkClean() {
+	s.updated = false
+	s.deleted = false
 }
