@@ -32,7 +32,7 @@ We also added a more targeted variant for append-only workloads: a `WriteOnly` f
 
 **Cross-Batch Caching**: a persistent cache mode that keeps state in memory across batch boundaries instead of resetting after every batch. The cache is only updated for misses and only flushed for dirty entries.
 
-An optional exact-match prefetch for the next batch runs in the background while the current batch is still processing, which hides fetch latency behind computation. The full design, sequence diagrams, and data safety model are documented in [`CROSS_BATCH_CACHING_ARCHITECTURE.md`](./CROSS_BATCH_CACHING_ARCHITECTURE.md).
+An optional exact-match prefetch for the next batch runs in the background while the current batch is still processing, which hides fetch latency behind computation. The full design, sequence diagrams, and data safety model are documented in [`CROSS_BATCH_ARCHITECTURE.md`](./CROSS_BATCH_ARCHITECTURE.md).
 
 Our tests evaluate both optimizations under different workload configurations using a synthetic dataflow pipeline:
 
